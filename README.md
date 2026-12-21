@@ -13,6 +13,10 @@ can be withdrawn as tagged items and deposited back, and every player kill in Pv
   with a chat message and an action bar confirmation.
 - **Bank GUI** (`/sponge bank`): live balance display, withdraw and deposit buttons, all protected
   against item theft and duplication.
+- **Player payments** (`/sponge pay <player> <amount>`): send virtual coins to an online or
+  previously joined offline player in one atomic step.
+- **Animated leaderboard** (`/sponge baltop`): a paginated chest menu with the richest players on
+  player heads, filled in with a short pop-in animation, page arrows and sound effects.
 - **Physical coins**: withdrawn coins are `GOLD_NUGGET` items with a custom name, lore and a hidden
   persistent data tag. Only items carrying that exact tag count as coins.
 - **Anti-dupe protections**: the GUI cancels every click and drag, transactions are atomic, and
@@ -42,6 +46,8 @@ can be withdrawn as tagged items and deposited back, and every player kill in Pv
 | `/sponge bank` | Opens the Sponge Bank menu. | `sponge.use` |
 | `/sponge bal` | Shows your own coin balance. | `sponge.use` |
 | `/sponge bal <player>` | Shows another player's balance (online or previously joined offline players). | `sponge.use` |
+| `/sponge pay <player> <amount>` | Sends virtual coins to another player. | `sponge.use` |
+| `/sponge baltop` | Opens the animated leaderboard menu. | `sponge.use` |
 | `/sponge give <player> <amount>` | Adds coins to a player's balance (admin helper). | `sponge.admin` |
 | `/sponge set <player> <amount>` | Sets a player's balance exactly (admin helper). | `sponge.admin` |
 
@@ -52,7 +58,7 @@ sender's permissions.
 
 | Permission | Default | Description |
 | --- | --- | --- |
-| `sponge.use` | Everyone | Use `/sponge bank` and `/sponge bal`. |
+| `sponge.use` | Everyone | Use `/sponge bank`, `/sponge bal`, `/sponge pay` and `/sponge baltop`. |
 | `sponge.admin` | Operators | Use `/sponge give` and `/sponge set`. Includes `sponge.use`. |
 
 ## Bank GUI
@@ -77,6 +83,50 @@ Row 3:  [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ]
   coin you carry; items that only look like coins are ignored and left untouched.
 - Button tooltips show the current outcome (green when an action is possible, red with the reason
   when it is not), and every action is confirmed through the action bar.
+
+## Pay
+
+`/sponge pay <player> <amount>` sends virtual coins to another player:
+
+- Only players can use it, and the target can be any online player or any player who has joined
+  the server before (the same lookup as `/sponge bal <player>`).
+- Paying yourself, unknown players, non-numbers, zero, negative amounts and amounts above your
+  balance are rejected with a clear message.
+- The coins leave your balance and reach the target's balance in one atomic step, and both sides
+  are saved asynchronously. The sender always gets a confirmation with the new balance; an online
+  target also gets a message about the coins they received.
+
+## Baltop GUI
+
+Run `/sponge baltop` to open a 6-row (54-slot) leaderboard menu:
+
+```
+Row 1-5: [Head #1 ] [Head #2 ] ... [Head #45]
+Row 6:   [Prev] [ ] [ ] [ ] [Page X / Y] [ ] [ ] [ ] [Next]
+```
+
+- **Ranked heads (slots 0-44):** the top 45 players per page, sorted from the highest balance to
+  the lowest. Page 1 shows ranks `#1` to `#45`, page 2 shows `#46` to `#90`, and so on. Each head
+  shows `<PlayerName> (#<Rank>)` and a lore line `Balance: <formatted balance>` with thousands
+  separators (for example `1,250`).
+- **Fill animation:** heads pop in 3 at a time, one tick apart, so a full page fills in about
+  0.75 seconds. Each tick plays a soft item-pickup sound whose pitch rises from `0.8` to `1.6` as
+  the page fills up. The animation task is cancelled immediately when the menu closes or the page
+  changes, so sounds never continue after the menu is closed.
+- **Navigation bar (slots 45-53, drawn at once):** slot 45 is a **Previous Page** arrow when
+  `page > 1`, slot 49 is the **Page X / Y** info item, and slot 53 is a **Next Page** arrow when
+  more ranked players exist. Turning a page plays the book page-turn sound and starts the fill
+  animation for the new page.
+- **Skins without lag:** online players use their current profile. For offline players a profile
+  is created with `Bukkit.createProfile(uuid, name)` and updated asynchronously with `.update()`, then
+  cached, so opening the menu never blocks the server thread. A head is redrawn as soon as its
+  profile finishes loading.
+- **Caching:** the sorted leaderboard is cached for 7 seconds and rebuilt after any balance or
+  name change, so repeated or spammed `/sponge baltop` commands stay cheap.
+- **Protection:** like the bank, the menu uses its own `InventoryHolder`; every click and drag is
+  cancelled. Only a plain left or right click on an available page arrow turns the page.
+- Zero balances are included: every player who has joined the server has an account and appears
+  on the leaderboard, ranked below players with coins.
 
 ## Physical Coin Item
 

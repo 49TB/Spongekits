@@ -4,6 +4,8 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,11 +35,17 @@ public final class EconomyManager {
     /** Largest balance a player can hold. Keeps all arithmetic far away from overflow. */
     public static final long MAX_BALANCE = 1_000_000_000_000_000L;
 
+    /** How long a sorted leaderboard snapshot is reused before it is rebuilt. */
+    private static final long LEADERBOARD_CACHE_MILLIS = 7_000L;
+
     private final YamlBalanceStore store;
     private final Logger logger;
     private final Map<UUID, Account> accounts = new HashMap<>();
     /** Lowercase player name to UUID, built from stored names and updated on every join. */
     private final Map<String, UUID> nameIndex = new HashMap<>();
+    /** Cached leaderboard snapshot; cleared by every change and rebuilt when it expires. */
+    private List<LeaderboardEntry> leaderboardCache;
+    private long leaderboardCacheExpiresAt;
 
     private final Object saveLock = new Object();
     private final ExecutorService saveExecutor;
@@ -60,6 +68,7 @@ public final class EconomyManager {
     public synchronized void load() {
         accounts.clear();
         nameIndex.clear();
+        leaderboardCache = null;
         Map<UUID, Account> loaded = store.load();
         for (Map.Entry<UUID, Account> entry : loaded.entrySet()) {
             accounts.put(entry.getKey(), entry.getValue());
@@ -127,6 +136,31 @@ public final class EconomyManager {
         return new ArrayList<>(names);
     }
 
+    /**
+     * Returns every account sorted by balance from highest to lowest. Equal balances are sorted
+     * by name (case-insensitive) and then by UUID, so the order is always stable. The list is
+     * cached for a few seconds and rebuilt after any balance or name change, so repeated or
+     * spammed lookups never re-sort the accounts.
+     */
+    public synchronized List<LeaderboardEntry> getLeaderboard() {
+        long now = System.currentTimeMillis();
+        if (leaderboardCache != null && now < leaderboardCacheExpiresAt) {
+            return leaderboardCache;
+        }
+        List<LeaderboardEntry> entries = new ArrayList<>(accounts.size());
+        for (Map.Entry<UUID, Account> entry : accounts.entrySet()) {
+            Account account = entry.getValue();
+            String name = account.name().isEmpty() ? "Unknown" : account.name();
+            entries.add(new LeaderboardEntry(entry.getKey(), name, account.balance()));
+        }
+        entries.sort(Comparator.comparingLong(LeaderboardEntry::balance).reversed()
+                .thenComparing(LeaderboardEntry::name, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(entry -> entry.uuid().toString()));
+        leaderboardCache = Collections.unmodifiableList(entries);
+        leaderboardCacheExpiresAt = now + LEADERBOARD_CACHE_MILLIS;
+        return leaderboardCache;
+    }
+
     // ------------------------------------------------------------------ mutations
 
     /**
@@ -151,6 +185,7 @@ public final class EconomyManager {
         }
         accounts.put(uuid, new Account(name, balance));
         indexName(name, uuid);
+        leaderboardCache = null;
         requestSave();
     }
 
@@ -179,6 +214,7 @@ public final class EconomyManager {
         if (!name.isEmpty()) {
             indexName(name, uuid);
         }
+        leaderboardCache = null;
         requestSave();
         return true;
     }
@@ -198,6 +234,36 @@ public final class EconomyManager {
             return false;
         }
         accounts.put(uuid, new Account(existing.name(), existing.balance() - amount));
+        leaderboardCache = null;
+        requestSave();
+        return true;
+    }
+
+    /**
+     * Moves coins from one account to another in one atomic step. Both accounts must exist.
+     *
+     * @param from the paying account
+     * @param to the receiving account
+     * @param amount the number of coins to move, must be positive
+     * @return {@code true} when the coins moved; {@code false} when an account is missing, the
+     *         source balance is too low, the target would exceed {@link #MAX_BALANCE}, or the
+     *         amount is not positive
+     */
+    public synchronized boolean transfer(UUID from, UUID to, long amount) {
+        if (amount <= 0L || from.equals(to)) {
+            return false;
+        }
+        Account source = accounts.get(from);
+        Account target = accounts.get(to);
+        if (source == null || target == null || source.balance() < amount) {
+            return false;
+        }
+        if (target.balance() > MAX_BALANCE - amount) {
+            return false;
+        }
+        accounts.put(from, new Account(source.name(), source.balance() - amount));
+        accounts.put(to, new Account(target.name(), target.balance() + amount));
+        leaderboardCache = null;
         requestSave();
         return true;
     }
@@ -222,6 +288,7 @@ public final class EconomyManager {
         if (!name.isEmpty()) {
             indexName(name, uuid);
         }
+        leaderboardCache = null;
         requestSave();
         return true;
     }

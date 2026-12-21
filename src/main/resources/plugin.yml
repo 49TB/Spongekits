@@ -4,17 +4,17 @@ main: net.spongekits.SpongeKitsPlugin
 api-version: '1.21.11'
 authors:
   - SpongeKits
-description: Standalone virtual and physical coin economy with an interactive bank GUI.
+description: Standalone virtual and physical coin economy with an interactive bank GUI and leaderboard.
 website: https://spongekits.net
 
 commands:
   sponge:
-    description: Open the Sponge bank, check balances and manage coins.
-    usage: /sponge <bank|bal|give|set>
+    description: Open the Sponge bank, send coins, view the leaderboard and manage balances.
+    usage: /sponge <bank|bal|pay|baltop|give|set>
 
 permissions:
   sponge.use:
-    description: Allows using /sponge bank and /sponge bal.
+    description: Allows using /sponge bank, /sponge bal, /sponge pay and /sponge baltop.
     default: true
   sponge.admin:
     description: Allows using /sponge give and /sponge set.

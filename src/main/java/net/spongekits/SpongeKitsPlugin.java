@@ -1,5 +1,7 @@
 package net.spongekits;
 
+import net.spongekits.baltop.BaltopGuiManager;
+import net.spongekits.baltop.HeadProfileCache;
 import net.spongekits.bank.BankGuiManager;
 import net.spongekits.bank.BankService;
 import net.spongekits.coin.CoinItems;
@@ -20,6 +22,7 @@ import org.bukkit.scheduler.BukkitTask;
 public final class SpongeKitsPlugin extends JavaPlugin {
 
     private EconomyManager economy;
+    private BaltopGuiManager baltopGuis;
     private BukkitTask guiRefreshTask;
 
     @Override
@@ -33,6 +36,8 @@ public final class SpongeKitsPlugin extends JavaPlugin {
 
         BankService bankService = new BankService(economy, coins);
         BankGuiManager bankGuis = new BankGuiManager(economy, bankService);
+        HeadProfileCache headProfiles = new HeadProfileCache(this);
+        baltopGuis = new BaltopGuiManager(this, economy, headProfiles);
 
         PluginCommand command = getCommand("sponge");
         if (command == null) {
@@ -40,7 +45,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
-        SpongeCommand commandHandler = new SpongeCommand(economy, bankGuis);
+        SpongeCommand commandHandler = new SpongeCommand(economy, bankGuis, baltopGuis);
         command.setExecutor(commandHandler);
         command.setTabCompleter(commandHandler);
 
@@ -48,6 +53,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PvpRewardListener(economy), this);
         getServer().getPluginManager().registerEvents(new CoinProtectionListener(coins), this);
         getServer().getPluginManager().registerEvents(bankGuis, this);
+        getServer().getPluginManager().registerEvents(baltopGuis, this);
 
         guiRefreshTask = getServer().getScheduler().runTaskTimer(this, bankGuis::refreshOpenGuis, 10L, 10L);
         getLogger().info("SpongeKits enabled. Balances are stored in balances.yml.");
@@ -55,6 +61,10 @@ public final class SpongeKitsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (baltopGuis != null) {
+            baltopGuis.shutdown();
+            baltopGuis = null;
+        }
         if (guiRefreshTask != null) {
             guiRefreshTask.cancel();
             guiRefreshTask = null;
