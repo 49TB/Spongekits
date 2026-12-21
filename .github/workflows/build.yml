@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -34,3 +34,15 @@ jobs:
           name: SpongeKits
           path: target/SpongeKits-*.jar
           if-no-files-found: error
+
+      - name: Publish latest release with the plugin jar
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest target/SpongeKits-*.jar \
+            --target "$GITHUB_SHA" \
+            --title "SpongeKits latest build" \
+            --latest \
+            --notes "Automatic build of SpongeKits from commit $GITHUB_SHA on main. Download SpongeKits-1.0.0.jar below and put it in your server's plugins folder."

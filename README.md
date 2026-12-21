@@ -21,6 +21,14 @@ can be withdrawn as tagged items and deposited back, and every player kill in Pv
 - **Safe storage**: asynchronous saves on a single background thread, atomic file replacement and a
   final synchronous save on shutdown.
 
+## Download
+
+- **Direct jar (recommended):** open the [latest release](https://github.com/49TB/Spongekits/releases/latest)
+  and download `SpongeKits-1.0.0.jar`. The release asset is the plain jar file, not a zip archive.
+- **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
+  the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
+  tools flag that zip. If that happens, use the release asset instead.
+
 ## Requirements
 
 - Paper **1.21.11** (also works on forks that provide the same API)
@@ -143,3 +151,6 @@ Actions tab):
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
 3. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
+4. Publishes the jar as a release asset on the rolling **latest** release
+   (`https://github.com/49TB/Spongekits/releases/latest`), so the plugin can be downloaded as a
+   plain `.jar` without the artifact zip.
