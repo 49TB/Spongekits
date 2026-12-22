@@ -264,9 +264,9 @@ Your Money: 5
   `holograms.yml` entry.
 - **List:** `/sponge leaderboard hologram list` shows a header and one line per hologram with ID,
   stat, world, coordinates, scale, and clickable `[Teleport]`, `[Move Here]` and `[Remove]`
-  buttons. `[Teleport]` runs `teleport <id>` (alias `tp`), which teleports you to the hologram and
-  reports when its world is not loaded; `[Move Here]` runs `tphere <id>`; `[Remove]` runs
-  `remove <id>`. Button labels and hover lines are configurable.
+  buttons. `[Teleport]` runs the hidden `teleport <id>` command, which teleports you to the
+  hologram and reports when its world is not loaded; `[Move Here]` runs `tphere <id>`;
+  `[Remove]` runs `remove <id>`. Button labels and hover lines are configurable.
 - **Reload:** `/sponge reload` re-reads `config.yml` and `holograms.yml` and rebuilds every
   display. If `holograms.yml` cannot be read, the reload reports failure and the previously loaded
   holograms stay active in memory.

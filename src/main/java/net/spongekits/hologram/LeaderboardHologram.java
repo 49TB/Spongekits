@@ -99,12 +99,20 @@ public final class LeaderboardHologram {
 
     /** Returns whether this hologram is in the given chunk. */
     public boolean isInChunk(World world, int chunkX, int chunkZ) {
-        return worldName.equals(world.getName()) && chunkX() == chunkX && chunkZ() == chunkZ;
+        return worldName.equalsIgnoreCase(world.getName()) && chunkX() == chunkX && chunkZ() == chunkZ;
     }
 
     /** Returns the location in the loaded world, or {@code null} when the world is not loaded. */
     public Location location() {
         World world = Bukkit.getWorld(worldName);
+        if (world == null) {
+            for (World loaded : Bukkit.getWorlds()) {
+                if (loaded.getName().equalsIgnoreCase(worldName)) {
+                    world = loaded;
+                    break;
+                }
+            }
+        }
         return world == null ? null : location(world);
     }
 

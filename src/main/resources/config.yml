@@ -66,7 +66,7 @@ usage-text:
   pay: "/sponge pay <player> <amount>"
   baltop: "/sponge baltop"
   leaderboard: "/sponge leaderboard <kills|deaths|baltop|playtime>"
-  hologram: "/sponge leaderboard hologram <summon|list|move|tphere|teleport|scale|remove>"
+  hologram: "/sponge leaderboard hologram <summon|list|move|tphere|scale|remove>"
   shop: "/sponge shop"
   give: "/sponge give <player> <amount>"
   set: "/sponge set <player> <amount>"
@@ -102,7 +102,7 @@ help:
     usage: "/sponge set <player> <amount>"
     description: "Set a player's balance."
   hologram:
-    usage: "/sponge leaderboard hologram summon|list|move|tphere|teleport|scale|remove"
+    usage: "/sponge leaderboard hologram summon|list|move|tphere|scale|remove"
     description: "Summon, move, scale, list and remove leaderboard holograms."
   reload:
     usage: "/sponge reload"
@@ -370,7 +370,7 @@ leaderboard-hologram:
     - "⑧"
     - "⑨"
     - "⑩"
-  # Chat messages for /sponge leaderboard hologram <summon|move|tphere|teleport|scale|remove>.
+  # Chat messages for /sponge leaderboard hologram <summon|move|tphere|scale|remove>.
   # Placeholders: {id}, {stat}, {stat_label}, {stat_color}, {world}, {x}, {y}, {z}, {scale}, {min}, {max}
   messages:
     summoned: "<green>Summoned hologram <white>{id}</white> <gray>({stat_label})</gray> at your location."

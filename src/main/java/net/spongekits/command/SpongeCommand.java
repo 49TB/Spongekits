@@ -40,8 +40,9 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> AMOUNT_SUGGESTIONS = List.of("100", "1k", "10k", "100k", "1m");
     private static final List<String> STAT_OPTIONS = List.of("kills", "deaths", "baltop", "playtime");
+    /** Actions offered in help and tab completion. {@code teleport} is a hidden button target. */
     private static final List<String> HOLOGRAM_ACTIONS = List.of(
-            "summon", "list", "move", "tphere", "teleport", "scale", "remove");
+            "summon", "list", "move", "tphere", "scale", "remove");
     private static final List<String> SCALE_SUGGESTIONS = List.of("0.5", "0.75", "1.0", "1.5", "2.0");
     private static final List<String> COORDINATE_SUGGESTIONS = List.of("~", "~0.5", "~-0.5");
     private static final Pattern NUMBER_PATTERN = Pattern.compile("[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)");
@@ -442,7 +443,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             case "list" -> handleHologramList(sender, args);
             case "move" -> handleHologramMove(sender, args);
             case "tphere" -> handleHologramTpHere(sender, args);
-            case "teleport", "tp" -> handleHologramTeleport(sender, args);
+            case "teleport" -> handleHologramTeleport(sender, args);
             case "scale" -> handleHologramScale(sender, args);
             case "remove" -> handleHologramRemove(sender, args);
             default -> sendUsage(sender, "hologram");

@@ -303,20 +303,22 @@ public final class HologramManager implements Listener {
                     logger.warning("Skipping hologram " + rawId + ": x, y and z are required.");
                     continue;
                 }
-                double x = section.getDouble(path + "x");
-                double y = section.getDouble(path + "y");
-                double z = section.getDouble(path + "z");
-                double yaw = section.getDouble(path + "yaw", 0.0);
-                double pitch = section.getDouble(path + "pitch", 0.0);
-                double scale = section.getDouble(path + "scale", 1.0);
-                if (!isWithinWorld(x) || !isWithinWorld(y) || !isWithinWorld(z)
-                        || !Double.isFinite(yaw) || !Double.isFinite(pitch) || !Double.isFinite(scale)) {
+                Double x = readNumber(section, path + "x");
+                Double y = readNumber(section, path + "y");
+                Double z = readNumber(section, path + "z");
+                Double yaw = section.contains(path + "yaw") ? readNumber(section, path + "yaw") : Double.valueOf(0.0);
+                Double pitch = section.contains(path + "pitch") ? readNumber(section, path + "pitch") : Double.valueOf(0.0);
+                Double scale = section.contains(path + "scale") ? readNumber(section, path + "scale") : Double.valueOf(1.0);
+                if (x == null || y == null || z == null || yaw == null || pitch == null || scale == null
+                        || !isWithinWorld(x) || !isWithinWorld(y) || !isWithinWorld(z)
+                        || !Float.isFinite(yaw.floatValue()) || !Float.isFinite(pitch.floatValue())
+                        || !Float.isFinite(scale.floatValue())) {
                     logger.warning("Skipping hologram " + rawId + ": position or scale is not a valid number.");
                     continue;
                 }
                 double clampedScale = Math.max(minScale, Math.min(maxScale, scale));
                 loaded.put(id, new LeaderboardHologram(id, stat.get(), worldName, x, y, z,
-                        (float) yaw, (float) pitch, clampedScale));
+                        yaw.floatValue(), pitch.floatValue(), clampedScale));
             }
         }
         holograms.clear();
@@ -326,6 +328,19 @@ public final class HologramManager implements Listener {
 
     private static boolean isWithinWorld(double value) {
         return Double.isFinite(value) && Math.abs(value) <= WORLD_COORDINATE_LIMIT;
+    }
+
+    /**
+     * Reads a YAML value that must be a real number. Returns {@code null} when the value is
+     * missing, not a number (for example a hand-edited string) or not finite.
+     */
+    private static Double readNumber(ConfigurationSection section, String path) {
+        Object raw = section.get(path);
+        if (!(raw instanceof Number number)) {
+            return null;
+        }
+        double value = number.doubleValue();
+        return Double.isFinite(value) ? value : null;
     }
 
     private void quarantineFile(Exception cause) {
@@ -415,8 +430,22 @@ public final class HologramManager implements Listener {
 
     // ------------------------------------------------------------------ viewer displays
 
+    /** Resolves a stored world name, ignoring case when the world is loaded. */
+    private static World findWorld(String worldName) {
+        World world = Bukkit.getWorld(worldName);
+        if (world != null) {
+            return world;
+        }
+        for (World loaded : Bukkit.getWorlds()) {
+            if (loaded.getName().equalsIgnoreCase(worldName)) {
+                return loaded;
+            }
+        }
+        return null;
+    }
+
     private void syncViews(LeaderboardHologram hologram) {
-        World world = Bukkit.getWorld(hologram.worldName());
+        World world = findWorld(hologram.worldName());
         if (world == null || !world.isChunkLoaded(hologram.chunkX(), hologram.chunkZ())) {
             discardViews(hologram.id());
             return;
@@ -634,7 +663,7 @@ public final class HologramManager implements Listener {
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         for (LeaderboardHologram hologram : holograms.values()) {
-            if (hologram.worldName().equals(player.getWorld().getName())) {
+            if (hologram.worldName().equalsIgnoreCase(player.getWorld().getName())) {
                 syncViews(hologram);
             }
         }
@@ -650,7 +679,7 @@ public final class HologramManager implements Listener {
         Player player = event.getPlayer();
         removePlayerViews(player.getUniqueId());
         for (LeaderboardHologram hologram : holograms.values()) {
-            if (hologram.worldName().equals(player.getWorld().getName())) {
+            if (hologram.worldName().equalsIgnoreCase(player.getWorld().getName())) {
                 syncViews(hologram);
             }
         }
