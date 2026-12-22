@@ -1,13 +1,16 @@
 package net.spongekits.config;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.spongekits.stats.StatType;
 import net.spongekits.util.NumberFormatMode;
 import net.spongekits.util.NumberUtil;
 import net.spongekits.util.Text;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
@@ -127,6 +130,23 @@ public final class PluginConfig {
         return value == null ? "" : value;
     }
 
+    public String string(String path, String fallback) {
+        String value = config.getString(path);
+        return value == null ? fallback : value;
+    }
+
+    public int getInt(String path, int fallback) {
+        return config.getInt(path, fallback);
+    }
+
+    public double getDouble(String path, double fallback) {
+        return config.getDouble(path, fallback);
+    }
+
+    public boolean getBoolean(String path, boolean fallback) {
+        return config.getBoolean(path, fallback);
+    }
+
     public List<String> stringList(String path) {
         List<String> value = config.getStringList(path);
         return value == null ? List.of() : value;
@@ -203,5 +223,129 @@ public final class PluginConfig {
             return value == 1L ? "Coin" : "Coins";
         }
         return configured;
+    }
+
+    // ------------------------------------------------------------------ leaderboard stats
+
+    /**
+     * Returns the configured theme color of a stat as a MiniMessage string, with legacy color
+     * codes converted. The result is meant for {@link Placeholder#parsed(String, String)} so
+     * the color applies to the text that follows it.
+     */
+    public String statColorTag(StatType type) {
+        String raw = string("leaderboard-stats." + type.key() + ".color");
+        if (raw.isBlank()) {
+            raw = defaultStatColor(type);
+        }
+        return Text.convertLegacy(raw);
+    }
+
+    /** Configured label of a stat, used in GUI lore and sort descriptions. */
+    public String statLabel(StatType type) {
+        String label = string("leaderboard-stats." + type.key() + ".label");
+        return label.isBlank() ? defaultStatLabel(type) : label;
+    }
+
+    /** Configured "Your ..." label of a stat on holograms. */
+    public String yourLabel(StatType type) {
+        String label = string("leaderboard-stats." + type.key() + ".your-label");
+        return label.isBlank() ? statLabel(type) : label;
+    }
+
+    /** Formatted stat value for GUIs and holograms. */
+    public String formatStat(StatType type, long value) {
+        return switch (type) {
+            case BALTOP -> formatBaltop(value);
+            case KILLS, DEATHS -> raw(value);
+            case PLAYTIME -> NumberUtil.formatPlaytime(value);
+        };
+    }
+
+    /** Exact stat value for the {raw_value} placeholder: coins, kills, deaths or seconds. */
+    public String rawStat(StatType type, long value) {
+        return type == StatType.PLAYTIME ? Long.toString(value) : raw(value);
+    }
+
+    /**
+     * Resolvers shared by every leaderboard template: {stat}, {stat_label}, {your_label}
+     * and {stat_color}.
+     */
+    public TagResolver[] statResolvers(StatType type) {
+        return new TagResolver[]{
+                Placeholder.unparsed("stat", type.key()),
+                Placeholder.unparsed("stat_label", statLabel(type)),
+                Placeholder.unparsed("your_label", yourLabel(type)),
+                Placeholder.parsed("stat_color", statColorTag(type))
+        };
+    }
+
+    private static String defaultStatColor(StatType type) {
+        return switch (type) {
+            case BALTOP -> "<green>";
+            case KILLS -> "<red>";
+            case DEATHS -> "<dark_red>";
+            case PLAYTIME -> "<aqua>";
+        };
+    }
+
+    private static String defaultStatLabel(StatType type) {
+        return switch (type) {
+            case BALTOP -> "Balance";
+            case KILLS -> "Kills";
+            case DEATHS -> "Deaths";
+            case PLAYTIME -> "Playtime";
+        };
+    }
+
+    // ------------------------------------------------------------------ leaderboard holograms
+
+    /** Seconds between automatic hologram text refreshes, clamped to 1-300. */
+    public int hologramUpdateIntervalSeconds() {
+        return clamp(getInt("leaderboard-hologram.update-interval-seconds", 5), 1, 300);
+    }
+
+    /** Billboard mode of holograms. Unknown values fall back to VERTICAL. */
+    public Display.Billboard hologramBillboard() {
+        String raw = string("leaderboard-hologram.billboard", "VERTICAL").trim().toUpperCase(Locale.ROOT);
+        if (raw.isEmpty()) {
+            return Display.Billboard.VERTICAL;
+        }
+        try {
+            return Display.Billboard.valueOf(raw);
+        } catch (IllegalArgumentException e) {
+            plugin.getLogger().warning("Unknown leaderboard-hologram.billboard value '" + raw + "'. Using VERTICAL.");
+            return Display.Billboard.VERTICAL;
+        }
+    }
+
+    public boolean hologramShadow() {
+        return getBoolean("leaderboard-hologram.shadow", true);
+    }
+
+    public boolean hologramSeeThrough() {
+        return getBoolean("leaderboard-hologram.see-through", false);
+    }
+
+    /** Maximum line width of a hologram in pixels, clamped to 1-1000. */
+    public int hologramLineWidth() {
+        return clamp(getInt("leaderboard-hologram.line-width", 200), 1, 1000);
+    }
+
+    /** Number of ranked entries shown on a hologram, clamped to 1-10. */
+    public int hologramTopEntries() {
+        return clamp(getInt("leaderboard-hologram.top-entries", 10), 1, 10);
+    }
+
+    /** Smallest allowed hologram scale. */
+    public double hologramMinScale() {
+        double value = getDouble("leaderboard-hologram.min-scale", 0.2);
+        return Double.isFinite(value) && value > 0.0 && value <= 100.0 ? value : 0.2;
+    }
+
+    /** Largest allowed hologram scale, never below the minimum. */
+    public double hologramMaxScale() {
+        double min = hologramMinScale();
+        double value = getDouble("leaderboard-hologram.max-scale", 5.0);
+        return Double.isFinite(value) && value >= min && value <= 100.0 ? value : Math.max(min, 5.0);
     }
 }

@@ -24,7 +24,7 @@ number-format:
   # Optional per-place overrides. Use DEFAULT to follow "mode" above,
   # or set SHORT or COMMAS.
   balance-mode: DEFAULT   # /sponge bal and the bank balance item
-  baltop-mode: DEFAULT    # /sponge baltop player heads
+  baltop-mode: DEFAULT    # /sponge baltop, the baltop leaderboard GUI and baltop holograms
 
 # Currency names used by the {unit} and {unit_title} placeholders.
 currency:
@@ -44,8 +44,9 @@ invalid-amount: "<red><input> is not a valid amount. Enter a number from <min> t
 not-enough-coins: "<red>You do not have enough coins. You have <balance> <unit>.</red>"
 cannot-pay-self: "<red>You cannot pay yourself.</red>"
 reload-success: "<green>SpongeKits configuration reloaded.</green>"
-reload-failed: "<red>Could not reload config.yml or shop.yml. Check the server console for details.</red>"
+reload-failed: "<red>Could not reload config.yml, shop.yml or holograms.yml. Check the server console for details.</red>"
 unknown-subcommand: "<red>Unknown subcommand. Use <white>/sponge</white> for help.</red>"
+leaderboard-invalid-stat: "<red>Unknown stat <white>{input}</white>. Use <white>/sponge leaderboard <kills|deaths|baltop|playtime></white>.</red>"
 usage: "<red>Usage: <white>{usage}</white></red>"
 limit-reached: "<red>That would push <white>{player}</white>'s balance above the maximum of <white>{max}</white> coins.</red>"
 pay-failed: "<red>Your payment could not be completed. Please try again.</red>"
@@ -64,6 +65,8 @@ usage-text:
   bal: "/sponge bal [player]"
   pay: "/sponge pay <player> <amount>"
   baltop: "/sponge baltop"
+  leaderboard: "/sponge leaderboard <kills|deaths|baltop|playtime>"
+  hologram: "/sponge leaderboard hologram <summon|list|move|tphere|teleport|scale|remove>"
   shop: "/sponge shop"
   give: "/sponge give <player> <amount>"
   set: "/sponge set <player> <amount>"
@@ -71,7 +74,7 @@ usage-text:
 
 # Help page shown by /sponge.
 help:
-  header: "<gradient:#FFE090:#FFC326><bold>SpongeKits</bold></gradient> <dark_gray>|</dark_gray> <gray>Coin Economy</gray>"
+  header: "<gradient:#FFE090:#FFC326><bold>SpongeKits</bold></gradient> <dark_gray>|</dark_gray> <gray>Economy, Shop & Leaderboards</gray>"
   # Placeholders: {usage}, {description}
   line: "<#555555>| <white>{usage}</white> <dark_gray>-</dark_gray> <gray>{description}</gray>"
   bank:
@@ -85,7 +88,10 @@ help:
     description: "Send coins to another player."
   baltop:
     usage: "/sponge baltop"
-    description: "Open the richest players menu."
+    description: "Open the top balance leaderboard (alias for /sponge leaderboard baltop)."
+  leaderboard:
+    usage: "/sponge leaderboard <kills|deaths|baltop|playtime>"
+    description: "Open a stat leaderboard: kills, deaths, baltop or playtime."
   shop:
     usage: "/sponge shop"
     description: "Open the Sponge shop."
@@ -95,9 +101,12 @@ help:
   set:
     usage: "/sponge set <player> <amount>"
     description: "Set a player's balance."
+  hologram:
+    usage: "/sponge leaderboard hologram summon|list|move|tphere|teleport|scale|remove"
+    description: "Summon, move, scale, list and remove leaderboard holograms."
   reload:
     usage: "/sponge reload"
-    description: "Reload config.yml and shop.yml."
+    description: "Reload config.yml, shop.yml and holograms.yml."
 
 # ------------------------------------------------------------
 # Economy messages
@@ -233,44 +242,163 @@ bank-gui:
     action-failed: "<red>That action could not be completed.</red>"
 
 # ------------------------------------------------------------
-# Baltop GUI (/sponge baltop)
+# Leaderboard stats
 # ------------------------------------------------------------
-baltop-gui:
-  # Placeholders: {player}, {page}, {max_page}
-  title: "<gradient:#FFE090:#FFC326><bold>Sponge Baltop</bold></gradient>"
+# One entry per stat: baltop, kills, deaths and playtime. The color, label and
+# titles are shared by the leaderboard GUI and by leaderboard holograms.
+leaderboard-stats:
+  baltop:
+    # Theme color used for this stat in GUIs and holograms.
+    color: "<green>"
+    # Label used in GUIs and head lore ({stat_label}).
+    label: "Balance"
+    # Stat name used in the hologram's bottom line: "Your {your_label}: value".
+    your-label: "Money"
+    # Title of the leaderboard GUI opened by /sponge leaderboard baltop.
+    gui-title: "<green>Top Balance"
+    # Bold title at the top of a hologram.
+    hologram-title: "<green><bold>Top Balance</bold>"
+  kills:
+    color: "<red>"
+    label: "Kills"
+    your-label: "Kills"
+    gui-title: "<red>Top Player Kills"
+    hologram-title: "<red><bold>Top Player Kills</bold>"
+  deaths:
+    color: "<dark_red>"
+    label: "Deaths"
+    your-label: "Deaths"
+    gui-title: "<dark_red>Top Deaths"
+    hologram-title: "<dark_red><bold>Top Deaths</bold>"
+  playtime:
+    color: "<aqua>"
+    label: "Playtime"
+    your-label: "Playtime"
+    gui-title: "<aqua>Top Playtime"
+    hologram-title: "<aqua><bold>Top Playtime</bold>"
+
+# ------------------------------------------------------------
+# Leaderboard GUIs (/sponge leaderboard <kills|deaths|baltop|playtime>)
+# ------------------------------------------------------------
+# Every stat uses the same 6-row menu: slots 0-44 show ranked player heads,
+# slot 45 is the previous page arrow, slot 49 is the page info and slot 53 is
+# the next page arrow. Heads fill in three at a time with a rising pop sound.
+leaderboard-gui:
+  # Shared placeholders: {player} (viewer), {page}, {max_page}, {total_pages},
+  # {stat} (baltop, kills, deaths, playtime), {stat_label}, {stat_color}, {your_label}.
   # Name shown for an account with no known player name.
   unknown-player: "Unknown"
   head:
-    # Placeholders: {player}, {rank}, {balance}, {raw_balance}, {unit}, {unit_title}
+    # Placeholders: {player}, {rank}, {value}, {raw_value}, {stat_label}, {stat_color}
     name: "<white>{player} <gray>(#{rank})"
     lore:
-      - "<gray>Balance: <green>{balance}"
+      - "<gray>{stat_label}: {stat_color}{value}"
   next-page:
     # Placeholders: {page} (target page), {current_page}, {max_page}, {player}
-    name: "<bold><gradient:#FFE090:#FFC326>Next Page</gradient></bold>"
+    name: "<bold>{stat_color}Next Page</bold>"
     lore:
       - "<#555555>| <gray>Open page <white>{page}</white> of <white>{max_page}</white>."
       - ""
       - "<green>Click to open.</green>"
   prev-page:
     # Placeholders: {page} (target page), {current_page}, {max_page}, {player}
-    name: "<bold><gradient:#FFE090:#FFC326>Previous Page</gradient></bold>"
+    name: "<bold>{stat_color}Previous Page</bold>"
     lore:
       - "<#555555>| <gray>Open page <white>{page}</white> of <white>{max_page}</white>."
       - ""
       - "<green>Click to open.</green>"
   page-info:
-    # Placeholders: {page}, {max_page}, {player}
-    name: "<bold><gradient:#FFE090:#FFC326>Page {page} / {max_page}</gradient></bold>"
-    # Placeholders: {page}, {max_page}, {player}, {rank_summary}
+    # Placeholders: {page}, {max_page}, {player}, {stat_label}, {stat_color}
+    name: "<bold>{stat_color}Page {page} / {max_page}</bold>"
+    # Placeholders: {page}, {max_page}, {player}, {rank_summary}, {stat_label}
     lore:
       - "<#555555>| {rank_summary}"
-      - "<#555555>| <gray>Sorted by balance, highest first."
+      - "<#555555>| <gray>Sorted by {stat_label}, highest first."
     # Inserted into {rank_summary} on pages with ranked players.
     # Placeholders: {first_rank}, {last_rank}
     rank-summary: "<gray>Showing ranks <white>{first_rank}</white> to <white>{last_rank}</white>.</gray>"
     # Inserted into {rank_summary} on an empty page.
     empty-rank-summary: "<gray>No ranked players yet.</gray>"
+
+# ------------------------------------------------------------
+# Leaderboard holograms (/sponge leaderboard hologram ...)
+# ------------------------------------------------------------
+# Holograms are saved in holograms.yml. Each viewer sees the same top list but
+# their own personal line at the bottom. Displays have no background box.
+leaderboard-hologram:
+  # Seconds between automatic text refreshes (1-300).
+  update-interval-seconds: 5
+  # How the text faces players:
+  #   VERTICAL   -> turns left and right to face the viewer and stays upright
+  #   CENTER     -> always faces the viewer in every direction
+  #   FIXED      -> never turns (uses the saved yaw and pitch)
+  #   HORIZONTAL -> turns up and down to face the viewer
+  billboard: VERTICAL
+  # Draw a drop shadow behind the text.
+  shadow: true
+  # Show the text through blocks.
+  see-through: false
+  # Maximum line width in pixels before a line wraps.
+  line-width: 200
+  # How many ranked players are listed (1-10). Missing ranks show the empty format.
+  top-entries: 10
+  # Allowed range for /sponge leaderboard hologram scale <id> <size>.
+  min-scale: 0.2
+  max-scale: 5.0
+  # Second header line, shown under the stat title.
+  subtitle: "<white>LEADERBOARD"
+  # Format of one ranked entry line.
+  # Placeholders: {rank_symbol}, {rank}, {player}, {value}, {raw_value},
+  # {stat}, {stat_label}, {stat_color}
+  entry-format: "{stat_color}{rank_symbol} <white>{player} <dark_gray>| {stat_color}{value}"
+  # Format of an entry line when there are not enough players for that rank.
+  # Placeholders: {rank_symbol}, {rank}, {stat}, {stat_label}, {stat_color}
+  empty-entry-format: "{stat_color}{rank_symbol} <dark_gray>---"
+  # Personal line at the bottom of the hologram.
+  # Placeholders: {viewer}, {player} (same as viewer), {your_label}, {value},
+  # {raw_value}, {stat}, {stat_label}, {stat_color}
+  your-line-format: "{stat_color}Your {your_label}: <white>{value}"
+  # Circled rank symbols for ranks 1 to 10. Add, remove or restyle them freely.
+  rank-symbols:
+    - "①"
+    - "②"
+    - "③"
+    - "④"
+    - "⑤"
+    - "⑥"
+    - "⑦"
+    - "⑧"
+    - "⑨"
+    - "⑩"
+  # Chat messages for /sponge leaderboard hologram <summon|move|tphere|teleport|scale|remove>.
+  # Placeholders: {id}, {stat}, {stat_label}, {stat_color}, {world}, {x}, {y}, {z}, {scale}, {min}, {max}
+  messages:
+    summoned: "<green>Summoned hologram <white>{id}</white> <gray>({stat_label})</gray> at your location."
+    already-exists: "<red>A hologram with the ID <white>{id}</white> already exists.</red>"
+    invalid-id: "<red>Hologram IDs can use 1 to 32 letters, numbers, underscores or dashes.</red>"
+    not-found: "<red>No hologram with the ID <white>{id}</white> exists. Use <white>/sponge leaderboard hologram list</white>.</red>"
+    moved: "<green>Moved hologram <white>{id}</white> to <white>{x}, {y}, {z}</white> in <white>{world}</white>."
+    teleported: "<green>Teleported to hologram <white>{id}</white>."
+    teleport-failed: "<red>Could not teleport to hologram <white>{id}</white>. Its world <white>{world}</white> is not loaded.</red>"
+    scaled: "<green>Set the scale of hologram <white>{id}</white> to <white>{scale}</white>."
+    invalid-scale: "<red>Scale must be a number from <white>{min}</white> to <white>{max}</white>.</red>"
+    invalid-coordinates: "<red>Coordinates must be numbers, like <white>10 64 -5</white>, or relative offsets like <white>~ ~0.5 ~</white>.</red>"
+    removed: "<green>Removed hologram <white>{id}</white>."
+  # Output of /sponge leaderboard hologram list.
+  # Placeholders: {count} in the header; {id}, {stat}, {stat_label}, {stat_color},
+  # {world}, {x}, {y}, {z}, {scale} and the button placeholders in an entry.
+  list:
+    header: "<gradient:#FFE090:#FFC326><bold>Leaderboard Holograms</bold></gradient> <dark_gray>({count})</dark_gray>"
+    entry: "<#555555>| <white>{id}</white> <dark_gray>({stat})</dark_gray> <gray>{world} {x}, {y}, {z} <dark_gray>|</dark_gray> <gray>Scale: {scale}  {teleport_button} {move_button} {remove_button}"
+    empty: "<gray>No leaderboard holograms exist yet. Use <white>/sponge leaderboard hologram summon <stat></white>."
+    # Clickable buttons in the list. Placeholders: {id}, {stat}, {world}, {x}, {y}, {z}, {scale}
+    buttons:
+      teleport: "<aqua>[Teleport]"
+      teleport-hover: "<gray>Teleport to hologram <white>{id}</white>."
+      move: "<green>[Move Here]"
+      move-hover: "<gray>Move hologram <white>{id}</white> to your position."
+      remove: "<red>[Remove]"
+      remove-hover: "<gray>Remove hologram <white>{id}</white>."
 
 # ------------------------------------------------------------
 # Shop GUI (/sponge shop)

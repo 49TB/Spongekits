@@ -45,4 +45,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "SpongeKits latest build" \
             --latest \
-            --notes "Automatic build of SpongeKits from commit $GITHUB_SHA on main. Download SpongeKits-1.0.0.jar below and put it in your server's plugins folder. Includes a paginated /sponge shop with shop.yml categories, prices, enchanted gear, potions, books and crate keys, plus the bank, baltop, configurable config.yml text, shorthand amounts (1k, 1.5m, 2b, 1t), SHORT/COMMAS number display and /sponge reload."
+            --notes "Automatic build of SpongeKits from commit $GITHUB_SHA on main. Download SpongeKits-1.0.0.jar below and put it in your server's plugins folder. Includes coin balances, persistent kills, deaths, baltop and playtime stats, paginated leaderboard GUIs for every stat, packet-personalized 3D leaderboard holograms saved in holograms.yml, a paginated /sponge shop, the bank, configurable config.yml text, shorthand amounts (1k, 1.5m, 2b, 1t), SHORT/COMMAS number display and /sponge reload."

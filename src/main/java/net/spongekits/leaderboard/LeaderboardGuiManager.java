@@ -1,7 +1,8 @@
-package net.spongekits.baltop;
+package net.spongekits.leaderboard;
 
 import net.spongekits.config.PluginConfig;
 import net.spongekits.economy.EconomyManager;
+import net.spongekits.stats.StatType;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -20,9 +21,9 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Opens leaderboard menus, protects them from item theft, turns pages and stops animations.
+ * Opens stat leaderboard menus, protects them from item theft, turns pages and stops animations.
  */
-public final class BaltopGuiManager implements Listener {
+public final class LeaderboardGuiManager implements Listener {
 
     private static final float PAGE_TURN_VOLUME = 0.6f;
     private static final float PAGE_TURN_PITCH = 1.2f;
@@ -32,21 +33,21 @@ public final class BaltopGuiManager implements Listener {
     private final HeadProfileCache heads;
     private final PluginConfig config;
     /** Leaderboard menus that are currently open, keyed by the owner's UUID. */
-    private final Map<UUID, BaltopGui> openGuis = new HashMap<>();
+    private final Map<UUID, LeaderboardGui> openGuis = new HashMap<>();
 
-    public BaltopGuiManager(Plugin plugin, EconomyManager economy, HeadProfileCache heads, PluginConfig config) {
+    public LeaderboardGuiManager(Plugin plugin, EconomyManager economy, HeadProfileCache heads, PluginConfig config) {
         this.plugin = plugin;
         this.economy = economy;
         this.heads = heads;
         this.config = config;
-        heads.setOnResolved(this::refreshHead);
+        heads.setOnResolved(this::refreshHeads);
     }
 
     /**
      * Creates and opens a fresh leaderboard menu for a player on page 1.
      */
-    public void open(Player player) {
-        BaltopGui gui = new BaltopGui(plugin, player, economy, heads, config);
+    public void open(Player player, StatType stat) {
+        LeaderboardGui gui = new LeaderboardGui(plugin, player, economy, heads, config, stat);
         openGuis.put(player.getUniqueId(), gui);
         // showPage() only schedules the animation; the first heads appear one tick after open().
         gui.showPage(1);
@@ -61,7 +62,7 @@ public final class BaltopGuiManager implements Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onInventoryClick(InventoryClickEvent event) {
         InventoryView view = event.getView();
-        if (!(view.getTopInventory().getHolder() instanceof BaltopGui gui)) {
+        if (!(view.getTopInventory().getHolder() instanceof LeaderboardGui gui)) {
             return;
         }
         event.setCancelled(true);
@@ -77,10 +78,10 @@ public final class BaltopGuiManager implements Listener {
             return;
         }
         int slot = event.getRawSlot();
-        if (slot == BaltopGui.PREVIOUS_SLOT && gui.getPage() > 1) {
+        if (slot == LeaderboardGui.PREVIOUS_SLOT && gui.getPage() > 1) {
             gui.showPage(gui.getPage() - 1, true);
             player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, PAGE_TURN_VOLUME, PAGE_TURN_PITCH);
-        } else if (slot == BaltopGui.NEXT_SLOT && gui.getPage() < gui.getTotalPages()) {
+        } else if (slot == LeaderboardGui.NEXT_SLOT && gui.getPage() < gui.getTotalPages()) {
             gui.showPage(gui.getPage() + 1, true);
             player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, PAGE_TURN_VOLUME, PAGE_TURN_PITCH);
         }
@@ -92,7 +93,7 @@ public final class BaltopGuiManager implements Listener {
      */
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onInventoryDrag(InventoryDragEvent event) {
-        if (event.getView().getTopInventory().getHolder() instanceof BaltopGui) {
+        if (event.getView().getTopInventory().getHolder() instanceof LeaderboardGui) {
             event.setCancelled(true);
         }
     }
@@ -104,7 +105,7 @@ public final class BaltopGuiManager implements Listener {
      */
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
-        if (event.getView().getTopInventory().getHolder() instanceof BaltopGui gui
+        if (event.getView().getTopInventory().getHolder() instanceof LeaderboardGui gui
                 && event.getView().getTopInventory() == gui.getInventory()) {
             openGuis.remove(gui.getOwnerId(), gui);
             gui.markClosed();
@@ -115,7 +116,7 @@ public final class BaltopGuiManager implements Listener {
      * Rebuilds every open leaderboard menu with the current configuration and text.
      */
     public void reloadOpenGuis() {
-        for (BaltopGui gui : new ArrayList<>(openGuis.values())) {
+        for (LeaderboardGui gui : new ArrayList<>(openGuis.values())) {
             gui.reloadDisplay();
         }
     }
@@ -123,8 +124,8 @@ public final class BaltopGuiManager implements Listener {
     /**
      * Redraws the matching head in every open menu after its skin profile finished loading.
      */
-    private void refreshHead(UUID uuid) {
-        for (BaltopGui gui : openGuis.values()) {
+    private void refreshHeads(UUID uuid) {
+        for (LeaderboardGui gui : openGuis.values()) {
             gui.refreshHead(uuid);
         }
     }
@@ -133,7 +134,7 @@ public final class BaltopGuiManager implements Listener {
      * Stops all animations and forgets all open menus. Called when the plugin disables.
      */
     public void shutdown() {
-        for (BaltopGui gui : openGuis.values()) {
+        for (LeaderboardGui gui : openGuis.values()) {
             gui.markClosed();
         }
         openGuis.clear();

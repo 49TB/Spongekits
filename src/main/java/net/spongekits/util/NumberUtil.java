@@ -95,6 +95,21 @@ public final class NumberUtil {
     }
 
     /**
+     * Formats playtime in seconds as hours, minutes or seconds.
+     * Examples: 2725200 becomes "757h", 2700 becomes "45m" and 42 becomes "42s".
+     */
+    public static String formatPlaytime(long totalSeconds) {
+        long seconds = Math.max(0L, totalSeconds);
+        if (seconds >= 3600L) {
+            return (seconds / 3600L) + "h";
+        }
+        if (seconds >= 60L) {
+            return (seconds / 60L) + "m";
+        }
+        return seconds + "s";
+    }
+
+    /**
      * Formats a number with thousands separators, for example 1234567 becomes "1,234,567".
      */
     public static String formatCommas(long value) {

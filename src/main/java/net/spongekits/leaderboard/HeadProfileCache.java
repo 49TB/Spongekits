@@ -1,4 +1,4 @@
-package net.spongekits.baltop;
+package net.spongekits.leaderboard;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import org.bukkit.Bukkit;

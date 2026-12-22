@@ -1,11 +1,15 @@
 package net.spongekits.economy;
 
+import net.spongekits.stats.StatEntry;
+import net.spongekits.stats.StatType;
 import org.bukkit.Bukkit;
+import org.bukkit.Statistic;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -20,15 +24,21 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Owns all player balances and the cached player-name lookup.
+ * Owns all player balances, tracked stats (kills, deaths, playtime) and the cached player-name
+ * lookup.
  *
- * <p>Balances are kept in memory and saved to disk asynchronously after every change. Saves
- * never overlap: one background thread performs them, and several changes made in quick
- * succession are merged into the next pending save. On shutdown the pending work finishes and
- * a final snapshot is written synchronously.</p>
+ * <p>Data is kept in memory and saved to disk asynchronously after every change. Saves never
+ * overlap: one background thread performs them, and several changes made in quick succession
+ * are merged into the next pending save. On shutdown the pending work finishes and a final
+ * snapshot is written synchronously.</p>
+ *
+ * <p>Playtime is stored in seconds. While a player is online, the session baseline is compared
+ * with the vanilla play-time statistic ({@link Statistic#PLAY_ONE_MINUTE}, counted in ticks),
+ * so live values stay accurate and existing players keep the time recorded in their vanilla
+ * statistics. {@link #flushPlaytime()} writes the live values every 60 seconds and on quit.</p>
  *
  * <p>All public methods are synchronized, so a snapshot taken by the save thread is always
- * consistent with the latest committed balance.</p>
+ * consistent with the latest committed data.</p>
  */
 public final class EconomyManager {
 
@@ -37,15 +47,19 @@ public final class EconomyManager {
 
     /** How long a sorted leaderboard snapshot is reused before it is rebuilt. */
     private static final long LEADERBOARD_CACHE_MILLIS = 7_000L;
+    /** Playtime changes every second, so playtime leaderboards use a shorter cache. */
+    private static final long PLAYTIME_CACHE_MILLIS = 1_000L;
+    private static final int TICKS_PER_SECOND = 20;
 
     private final YamlBalanceStore store;
     private final Logger logger;
     private final Map<UUID, Account> accounts = new HashMap<>();
     /** Lowercase player name to UUID, built from stored names and updated on every join. */
     private final Map<String, UUID> nameIndex = new HashMap<>();
-    /** Cached leaderboard snapshot; cleared by every change and rebuilt when it expires. */
-    private List<LeaderboardEntry> leaderboardCache;
-    private long leaderboardCacheExpiresAt;
+    /** Cached leaderboard snapshots per stat; cleared by every change and rebuilt when expired. */
+    private final EnumMap<StatType, CachedLeaderboard> leaderboardCache = new EnumMap<>(StatType.class);
+    /** Playtime baseline of each online player, keyed by UUID. */
+    private final Map<UUID, PlaytimeSession> playtimeSessions = new HashMap<>();
 
     private final Object saveLock = new Object();
     private final ExecutorService saveExecutor;
@@ -68,14 +82,15 @@ public final class EconomyManager {
     public synchronized void load() {
         accounts.clear();
         nameIndex.clear();
-        leaderboardCache = null;
+        leaderboardCache.clear();
+        playtimeSessions.clear();
         Map<UUID, Account> loaded = store.load();
         for (Map.Entry<UUID, Account> entry : loaded.entrySet()) {
             accounts.put(entry.getKey(), entry.getValue());
             indexName(entry.getValue().name(), entry.getKey());
         }
         if (!loaded.isEmpty()) {
-            logger.info("Loaded " + loaded.size() + " stored balance(s).");
+            logger.info("Loaded " + loaded.size() + " stored account(s).");
         }
     }
 
@@ -87,6 +102,39 @@ public final class EconomyManager {
     public synchronized long getBalance(UUID uuid) {
         Account account = accounts.get(uuid);
         return account == null ? 0L : account.balance();
+    }
+
+    /**
+     * Returns the kill count of a player, or 0 when no account exists yet.
+     */
+    public synchronized long getKills(UUID uuid) {
+        Account account = accounts.get(uuid);
+        return account == null ? 0L : account.kills();
+    }
+
+    /**
+     * Returns the death count of a player, or 0 when no account exists yet.
+     */
+    public synchronized long getDeaths(UUID uuid) {
+        Account account = accounts.get(uuid);
+        return account == null ? 0L : account.deaths();
+    }
+
+    /**
+     * Returns the total playtime of a player in seconds, including the current session, or 0
+     * when no account exists yet.
+     */
+    public synchronized long getPlaytime(UUID uuid) {
+        Account account = accounts.get(uuid);
+        return account == null ? 0L : livePlaytime(uuid, account);
+    }
+
+    /**
+     * Returns the current value of one stat for a player.
+     */
+    public synchronized long getStat(UUID uuid, StatType type) {
+        Account account = accounts.get(uuid);
+        return account == null ? 0L : statValue(uuid, account, type);
     }
 
     /**
@@ -137,28 +185,52 @@ public final class EconomyManager {
     }
 
     /**
-     * Returns every account sorted by balance from highest to lowest. Equal balances are sorted
+     * Returns every account sorted by one stat from highest to lowest. Equal values are sorted
      * by name (case-insensitive) and then by UUID, so the order is always stable. The list is
-     * cached for a few seconds and rebuilt after any balance or name change, so repeated or
-     * spammed lookups never re-sort the accounts.
+     * cached for a few seconds and rebuilt after any change, so repeated or spammed lookups
+     * never re-sort the accounts.
      */
-    public synchronized List<LeaderboardEntry> getLeaderboard() {
+    public synchronized List<StatEntry> getLeaderboard(StatType type) {
         long now = System.currentTimeMillis();
-        if (leaderboardCache != null && now < leaderboardCacheExpiresAt) {
-            return leaderboardCache;
+        CachedLeaderboard cached = leaderboardCache.get(type);
+        if (cached != null && now < cached.expiresAt()) {
+            return cached.entries();
         }
-        List<LeaderboardEntry> entries = new ArrayList<>(accounts.size());
+        List<StatEntry> entries = new ArrayList<>(accounts.size());
         for (Map.Entry<UUID, Account> entry : accounts.entrySet()) {
             Account account = entry.getValue();
-            String name = account.name();
-            entries.add(new LeaderboardEntry(entry.getKey(), name, account.balance()));
+            entries.add(new StatEntry(entry.getKey(), account.name(), statValue(entry.getKey(), account, type)));
         }
-        entries.sort(Comparator.comparingLong(LeaderboardEntry::balance).reversed()
-                .thenComparing(LeaderboardEntry::name, String.CASE_INSENSITIVE_ORDER)
+        entries.sort(Comparator.comparingLong(StatEntry::value).reversed()
+                .thenComparing(StatEntry::name, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(entry -> entry.uuid().toString()));
-        leaderboardCache = Collections.unmodifiableList(entries);
-        leaderboardCacheExpiresAt = now + LEADERBOARD_CACHE_MILLIS;
-        return leaderboardCache;
+        List<StatEntry> snapshot = Collections.unmodifiableList(entries);
+        long ttl = type == StatType.PLAYTIME ? PLAYTIME_CACHE_MILLIS : LEADERBOARD_CACHE_MILLIS;
+        leaderboardCache.put(type, new CachedLeaderboard(snapshot, now + ttl));
+        return snapshot;
+    }
+
+    private long statValue(UUID uuid, Account account, StatType type) {
+        return switch (type) {
+            case BALTOP -> account.balance();
+            case KILLS -> account.kills();
+            case DEATHS -> account.deaths();
+            case PLAYTIME -> livePlaytime(uuid, account);
+        };
+    }
+
+    private long livePlaytime(UUID uuid, Account account) {
+        PlaytimeSession session = playtimeSessions.get(uuid);
+        if (session == null) {
+            return account.playtimeSeconds();
+        }
+        Player player = Bukkit.getPlayer(uuid);
+        if (player == null) {
+            return account.playtimeSeconds();
+        }
+        long ticks = player.getStatistic(Statistic.PLAY_ONE_MINUTE);
+        long elapsedSeconds = Math.max(0L, ticks - session.baselineTicks()) / TICKS_PER_SECOND;
+        return account.playtimeSeconds() + elapsedSeconds;
     }
 
     // ------------------------------------------------------------------ mutations
@@ -179,13 +251,15 @@ public final class EconomyManager {
         if (existing != null && existing.name().equals(name)) {
             return;
         }
-        long balance = existing == null ? 0L : existing.balance();
+        Account updated = existing == null
+                ? new Account(name, 0L, 0L, 0L, 0L)
+                : existing.withName(name);
         if (existing != null && !existing.name().isEmpty()) {
             nameIndex.remove(normalize(existing.name()), uuid);
         }
-        accounts.put(uuid, new Account(name, balance));
+        accounts.put(uuid, updated);
         indexName(name, uuid);
-        leaderboardCache = null;
+        leaderboardCache.clear();
         requestSave();
     }
 
@@ -210,11 +284,14 @@ public final class EconomyManager {
         String name = existing != null && !existing.name().isEmpty()
                 ? existing.name()
                 : (fallbackName == null ? "" : fallbackName);
-        accounts.put(uuid, new Account(name, current + amount));
+        Account updated = existing == null
+                ? new Account(name, current + amount, 0L, 0L, 0L)
+                : existing.withBalance(current + amount);
+        accounts.put(uuid, updated);
         if (!name.isEmpty()) {
             indexName(name, uuid);
         }
-        leaderboardCache = null;
+        leaderboardCache.clear();
         requestSave();
         return true;
     }
@@ -233,8 +310,8 @@ public final class EconomyManager {
         if (existing == null || existing.balance() < amount) {
             return false;
         }
-        accounts.put(uuid, new Account(existing.name(), existing.balance() - amount));
-        leaderboardCache = null;
+        accounts.put(uuid, existing.withBalance(existing.balance() - amount));
+        leaderboardCache.clear();
         requestSave();
         return true;
     }
@@ -261,9 +338,9 @@ public final class EconomyManager {
         if (target.balance() > MAX_BALANCE - amount) {
             return false;
         }
-        accounts.put(from, new Account(source.name(), source.balance() - amount));
-        accounts.put(to, new Account(target.name(), target.balance() + amount));
-        leaderboardCache = null;
+        accounts.put(from, source.withBalance(source.balance() - amount));
+        accounts.put(to, target.withBalance(target.balance() + amount));
+        leaderboardCache.clear();
         requestSave();
         return true;
     }
@@ -284,13 +361,142 @@ public final class EconomyManager {
         if (existing != null && existing.balance() == balance && existing.name().equals(name)) {
             return true;
         }
-        accounts.put(uuid, new Account(name, balance));
+        Account updated = existing == null
+                ? new Account(name, balance, 0L, 0L, 0L)
+                : existing.withBalance(balance);
+        accounts.put(uuid, updated);
         if (!name.isEmpty()) {
             indexName(name, uuid);
         }
-        leaderboardCache = null;
+        leaderboardCache.clear();
         requestSave();
         return true;
+    }
+
+    /**
+     * Adds one kill to a player's account and returns the new kill count. Creates the account
+     * when needed.
+     */
+    public synchronized long addKill(UUID uuid, String fallbackName) {
+        Account existing = accounts.get(uuid);
+        Account updated;
+        if (existing == null) {
+            String name = fallbackName == null ? "" : fallbackName;
+            updated = new Account(name, 0L, 1L, 0L, 0L);
+            if (!name.isEmpty()) {
+                indexName(name, uuid);
+            }
+        } else {
+            updated = existing.withKills(existing.kills() + 1L);
+        }
+        accounts.put(uuid, updated);
+        leaderboardCache.clear();
+        requestSave();
+        return updated.kills();
+    }
+
+    /**
+     * Adds one death to a player's account and returns the new death count. Creates the
+     * account when needed.
+     */
+    public synchronized long addDeath(UUID uuid, String fallbackName) {
+        Account existing = accounts.get(uuid);
+        Account updated;
+        if (existing == null) {
+            String name = fallbackName == null ? "" : fallbackName;
+            updated = new Account(name, 0L, 0L, 1L, 0L);
+            if (!name.isEmpty()) {
+                indexName(name, uuid);
+            }
+        } else {
+            updated = existing.withDeaths(existing.deaths() + 1L);
+        }
+        accounts.put(uuid, updated);
+        leaderboardCache.clear();
+        requestSave();
+        return updated.deaths();
+    }
+
+    /**
+     * Starts the playtime session of a joining player.
+     *
+     * <p>The stored playtime is raised to the vanilla play-time statistic when the player has
+     * played longer than this plugin recorded, so players who joined before stat tracking keep
+     * their history. The session baseline is the vanilla tick count at join time.</p>
+     */
+    public synchronized void startPlaytimeSession(Player player) {
+        UUID uuid = player.getUniqueId();
+        String name = player.getName();
+        Account existing = accounts.get(uuid);
+        if (existing == null) {
+            existing = new Account(name, 0L, 0L, 0L, 0L);
+            accounts.put(uuid, existing);
+            indexName(name, uuid);
+            leaderboardCache.clear();
+            requestSave();
+        }
+        long vanillaTicks = Math.max(0L, player.getStatistic(Statistic.PLAY_ONE_MINUTE));
+        long vanillaSeconds = vanillaTicks / TICKS_PER_SECOND;
+        if (vanillaSeconds > existing.playtimeSeconds()) {
+            accounts.put(uuid, existing.withPlaytime(vanillaSeconds));
+            leaderboardCache.remove(StatType.PLAYTIME);
+            requestSave();
+        }
+        playtimeSessions.put(uuid, new PlaytimeSession(vanillaTicks));
+    }
+
+    /**
+     * Writes the live playtime of every online player into their account and queues a save.
+     * Call this every 60 seconds.
+     */
+    public synchronized void flushPlaytime() {
+        boolean changed = false;
+        for (UUID uuid : new ArrayList<>(playtimeSessions.keySet())) {
+            PlaytimeSession session = playtimeSessions.get(uuid);
+            Player player = Bukkit.getPlayer(uuid);
+            Account account = accounts.get(uuid);
+            if (session == null || player == null || !player.isOnline() || account == null) {
+                playtimeSessions.remove(uuid);
+                continue;
+            }
+            long ticks = Math.max(0L, player.getStatistic(Statistic.PLAY_ONE_MINUTE));
+            long deltaTicks = ticks - session.baselineTicks();
+            long elapsedSeconds = deltaTicks / TICKS_PER_SECOND;
+            if (elapsedSeconds <= 0L) {
+                continue;
+            }
+            // Keep the sub-second remainder in the baseline so no ticks are lost.
+            playtimeSessions.put(uuid, new PlaytimeSession(session.baselineTicks() + elapsedSeconds * TICKS_PER_SECOND));
+            accounts.put(uuid, account.withPlaytime(account.playtimeSeconds() + elapsedSeconds));
+            changed = true;
+        }
+        if (changed) {
+            leaderboardCache.remove(StatType.PLAYTIME);
+            requestSave();
+        }
+    }
+
+    /**
+     * Ends the playtime session of a quitting player and stores the final value.
+     */
+    public synchronized void endPlaytimeSession(Player player) {
+        UUID uuid = player.getUniqueId();
+        PlaytimeSession session = playtimeSessions.remove(uuid);
+        if (session == null) {
+            return;
+        }
+        Account account = accounts.get(uuid);
+        if (account == null) {
+            return;
+        }
+        long ticks = Math.max(0L, player.getStatistic(Statistic.PLAY_ONE_MINUTE));
+        long elapsedSeconds = Math.max(0L, ticks - session.baselineTicks()) / TICKS_PER_SECOND;
+        if (elapsedSeconds <= 0L) {
+            return;
+        }
+        accounts.put(uuid, account.withPlaytime(account.playtimeSeconds() + elapsedSeconds));
+        leaderboardCache.remove(StatType.PLAYTIME);
+        requestSave();
     }
 
     private static String normalize(String name) {
@@ -353,6 +559,7 @@ public final class EconomyManager {
             }
             closed = true;
         }
+        flushPlaytime();
         saveExecutor.shutdown();
         try {
             if (!saveExecutor.awaitTermination(15L, TimeUnit.SECONDS)) {
@@ -367,5 +574,11 @@ public final class EconomyManager {
         } catch (Exception e) {
             logger.log(Level.SEVERE, "Could not save balances.yml while disabling the plugin", e);
         }
+    }
+
+    private record CachedLeaderboard(List<StatEntry> entries, long expiresAt) {
+    }
+
+    private record PlaytimeSession(long baselineTicks) {
     }
 }

@@ -1,15 +1,22 @@
 package net.spongekits.command;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
-import net.spongekits.baltop.BaltopGuiManager;
 import net.spongekits.bank.BankGuiManager;
 import net.spongekits.config.PluginConfig;
 import net.spongekits.economy.EconomyManager;
+import net.spongekits.hologram.HologramManager;
+import net.spongekits.hologram.LeaderboardHologram;
+import net.spongekits.leaderboard.LeaderboardGuiManager;
 import net.spongekits.shop.ShopConfig;
 import net.spongekits.shop.ShopGuiManager;
+import net.spongekits.stats.StatType;
 import net.spongekits.util.NumberUtil;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -20,9 +27,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
- * Handles {@code /sponge <bank|bal|pay|baltop|shop|give|set|reload>} and its tab completion.
+ * Handles {@code /sponge <bank|bal|pay|baltop|leaderboard|shop|give|set|reload>} and its tab
+ * completion, including the {@code /sponge leaderboard hologram ...} management commands.
  */
 public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
@@ -30,20 +39,30 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     public static final String PERMISSION_ADMIN = "sponge.admin";
 
     private static final List<String> AMOUNT_SUGGESTIONS = List.of("100", "1k", "10k", "100k", "1m");
+    private static final List<String> STAT_OPTIONS = List.of("kills", "deaths", "baltop", "playtime");
+    private static final List<String> HOLOGRAM_ACTIONS = List.of(
+            "summon", "list", "move", "tphere", "teleport", "scale", "remove");
+    private static final List<String> SCALE_SUGGESTIONS = List.of("0.5", "0.75", "1.0", "1.5", "2.0");
+    private static final List<String> COORDINATE_SUGGESTIONS = List.of("~", "~0.5", "~-0.5");
+    private static final Pattern NUMBER_PATTERN = Pattern.compile("[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)");
+    private static final double MAX_COORDINATE = 30_000_000.0;
 
     private final EconomyManager economy;
     private final BankGuiManager bankGuis;
-    private final BaltopGuiManager baltopGuis;
+    private final LeaderboardGuiManager leaderboardGuis;
     private final ShopGuiManager shopGuis;
+    private final HologramManager hologramManager;
     private final PluginConfig config;
     private final ShopConfig shopConfig;
 
-    public SpongeCommand(EconomyManager economy, BankGuiManager bankGuis, BaltopGuiManager baltopGuis,
-                         ShopGuiManager shopGuis, PluginConfig config, ShopConfig shopConfig) {
+    public SpongeCommand(EconomyManager economy, BankGuiManager bankGuis, LeaderboardGuiManager leaderboardGuis,
+                         ShopGuiManager shopGuis, HologramManager hologramManager, PluginConfig config,
+                         ShopConfig shopConfig) {
         this.economy = economy;
         this.bankGuis = bankGuis;
-        this.baltopGuis = baltopGuis;
+        this.leaderboardGuis = leaderboardGuis;
         this.shopGuis = shopGuis;
+        this.hologramManager = hologramManager;
         this.config = config;
         this.shopConfig = shopConfig;
     }
@@ -59,6 +78,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             case "bal" -> handleBalance(sender, args);
             case "pay" -> handlePay(sender, args);
             case "baltop" -> handleBaltop(sender, args);
+            case "leaderboard" -> handleLeaderboard(sender, args);
             case "shop" -> handleShop(sender, args);
             case "give" -> handleGive(sender, args);
             case "set" -> handleSet(sender, args);
@@ -76,6 +96,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
                 options.add("bal");
                 options.add("bank");
                 options.add("baltop");
+                options.add("leaderboard");
                 options.add("shop");
                 options.add("pay");
             }
@@ -88,6 +109,9 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         }
 
         String subcommand = args[0].toLowerCase(Locale.ROOT);
+        if (subcommand.equals("leaderboard")) {
+            return completeLeaderboard(sender, args);
+        }
         if (args.length == 2) {
             boolean useSubcommand = subcommand.equals("bal") || subcommand.equals("pay");
             boolean adminSubcommand = subcommand.equals("give") || subcommand.equals("set");
@@ -105,6 +129,54 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             }
         }
         return List.of();
+    }
+
+    private List<String> completeLeaderboard(CommandSender sender, String[] args) {
+        if (args.length == 2) {
+            List<String> options = new ArrayList<>();
+            if (sender.hasPermission(PERMISSION_USE)) {
+                options.addAll(STAT_OPTIONS);
+            }
+            if (sender.hasPermission(PERMISSION_ADMIN)) {
+                options.add("hologram");
+            }
+            return filter(options, args[1]);
+        }
+        if (!args[1].equalsIgnoreCase("hologram") || !sender.hasPermission(PERMISSION_ADMIN)) {
+            return List.of();
+        }
+        if (args.length == 3) {
+            return filter(HOLOGRAM_ACTIONS, args[2]);
+        }
+        String action = args[2].toLowerCase(Locale.ROOT);
+        if (args.length == 4) {
+            return switch (action) {
+                case "summon" -> filter(STAT_OPTIONS, args[3]);
+                case "move", "tphere", "teleport", "scale", "remove" -> filter(hologramIds(), args[3]);
+                default -> List.of();
+            };
+        }
+        if (args.length == 5) {
+            if (action.equals("scale")) {
+                return filter(SCALE_SUGGESTIONS, args[4]);
+            }
+            if (action.equals("move")) {
+                return filter(COORDINATE_SUGGESTIONS, args[4]);
+            }
+            return List.of();
+        }
+        if (action.equals("move") && (args.length == 6 || args.length == 7)) {
+            return filter(COORDINATE_SUGGESTIONS, args[args.length - 1]);
+        }
+        return List.of();
+    }
+
+    private List<String> hologramIds() {
+        List<String> ids = new ArrayList<>();
+        for (LeaderboardHologram hologram : hologramManager.all()) {
+            ids.add(hologram.id());
+        }
+        return ids;
     }
 
     // ------------------------------------------------------------------ subcommands
@@ -221,7 +293,33 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             sendUsage(player, "baltop");
             return;
         }
-        baltopGuis.open(player);
+        // /sponge baltop is an alias for /sponge leaderboard baltop.
+        leaderboardGuis.open(player, StatType.BALTOP);
+    }
+
+    private void handleLeaderboard(CommandSender sender, String[] args) {
+        if (args.length >= 2 && args[1].equalsIgnoreCase("hologram")) {
+            handleHologram(sender, args);
+            return;
+        }
+        if (!sender.hasPermission(PERMISSION_USE)) {
+            config.send(sender, "no-permission");
+            return;
+        }
+        if (args.length != 2) {
+            sendUsage(sender, "leaderboard");
+            return;
+        }
+        StatType stat = StatType.fromKey(args[1]).orElse(null);
+        if (stat == null) {
+            sendInvalidStat(sender, args[1]);
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            config.send(sender, "player-only");
+            return;
+        }
+        leaderboardGuis.open(player, stat);
     }
 
     private void handleShop(CommandSender sender, String[] args) {
@@ -302,7 +400,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         config.send(sender, "admin-set", transactionResolvers(target.name(), amount, newBalance));
         if (target.online() != null && !target.online().equals(sender)) {
             config.send(target.online(), "admin-set-received",
-                    transactionResolvers(target.name(), amount, newBalance));
+                    transactionResolvers(sender.getName(), amount, newBalance));
         }
     }
 
@@ -317,14 +415,316 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         }
         boolean configLoaded = config.reload();
         boolean shopLoaded = shopConfig.reload();
+        boolean hologramsLoaded = hologramManager.reloadAll();
         bankGuis.refreshOpenGuis();
-        baltopGuis.reloadOpenGuis();
+        leaderboardGuis.reloadOpenGuis();
         shopGuis.reloadOpenGuis();
-        if (!configLoaded || !shopLoaded) {
+        if (!configLoaded || !shopLoaded || !hologramsLoaded) {
             config.send(sender, "reload-failed");
             return;
         }
         config.send(sender, "reload-success");
+    }
+
+    // ------------------------------------------------------------------ hologram subcommands
+
+    private void handleHologram(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(PERMISSION_ADMIN)) {
+            config.send(sender, "no-permission");
+            return;
+        }
+        if (args.length < 3) {
+            sendUsage(sender, "hologram");
+            return;
+        }
+        switch (args[2].toLowerCase(Locale.ROOT)) {
+            case "summon" -> handleHologramSummon(sender, args);
+            case "list" -> handleHologramList(sender, args);
+            case "move" -> handleHologramMove(sender, args);
+            case "tphere" -> handleHologramTpHere(sender, args);
+            case "teleport", "tp" -> handleHologramTeleport(sender, args);
+            case "scale" -> handleHologramScale(sender, args);
+            case "remove" -> handleHologramRemove(sender, args);
+            default -> sendUsage(sender, "hologram");
+        }
+    }
+
+    private void handleHologramSummon(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            config.send(sender, "player-only");
+            return;
+        }
+        if (args.length != 4 && args.length != 5) {
+            sendUsage(sender, "hologram");
+            return;
+        }
+        StatType stat = StatType.fromKey(args[3]).orElse(null);
+        if (stat == null) {
+            sendInvalidStat(sender, args[3]);
+            return;
+        }
+        String id;
+        if (args.length == 5) {
+            id = HologramManager.normalizeId(args[4]);
+            if (!hologramManager.isValidId(id)) {
+                config.send(sender, "leaderboard-hologram.messages.invalid-id");
+                return;
+            }
+            if (hologramManager.find(id).isPresent()) {
+                config.send(sender, "leaderboard-hologram.messages.already-exists",
+                        Placeholder.unparsed("id", id));
+                return;
+            }
+        } else {
+            id = hologramManager.nextId(stat);
+        }
+        Location location = player.getLocation();
+        Location target = new Location(location.getWorld(), location.getX(), location.getY(), location.getZ(),
+                snapYaw(location.getYaw() + 180.0f), 0.0f);
+        double defaultScale = Math.max(config.hologramMinScale(), Math.min(config.hologramMaxScale(), 1.0));
+        LeaderboardHologram hologram = hologramManager.add(stat, id, target, defaultScale);
+        config.send(sender, "leaderboard-hologram.messages.summoned", hologramResolvers(hologram));
+    }
+
+    private void handleHologramMove(CommandSender sender, String[] args) {
+        if (args.length != 4 && args.length != 7) {
+            sendUsage(sender, "hologram");
+            return;
+        }
+        LeaderboardHologram hologram = findHologram(sender, args[3]);
+        if (hologram == null) {
+            return;
+        }
+        if (args.length == 4) {
+            if (!(sender instanceof Player player)) {
+                config.send(sender, "player-only");
+                return;
+            }
+            moveToPlayer(sender, player, hologram);
+            return;
+        }
+        Location base = sender instanceof Player player ? player.getLocation() : null;
+        double x;
+        double y;
+        double z;
+        try {
+            x = parseCoordinate(args[4], base == null ? 0.0 : base.getX(), base != null);
+            y = parseCoordinate(args[5], base == null ? 0.0 : base.getY(), base != null);
+            z = parseCoordinate(args[6], base == null ? 0.0 : base.getZ(), base != null);
+        } catch (NumberFormatException e) {
+            config.send(sender, "leaderboard-hologram.messages.invalid-coordinates");
+            return;
+        }
+        hologramManager.move(hologram, x, y, z);
+        config.send(sender, "leaderboard-hologram.messages.moved", hologramResolvers(hologram));
+    }
+
+    private void handleHologramTpHere(CommandSender sender, String[] args) {
+        if (args.length != 4) {
+            sendUsage(sender, "hologram");
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            config.send(sender, "player-only");
+            return;
+        }
+        LeaderboardHologram hologram = findHologram(sender, args[3]);
+        if (hologram == null) {
+            return;
+        }
+        moveToPlayer(sender, player, hologram);
+    }
+
+    private void moveToPlayer(CommandSender sender, Player player, LeaderboardHologram hologram) {
+        Location location = player.getLocation();
+        Location target = new Location(location.getWorld(), location.getX(), location.getY(), location.getZ(),
+                snapYaw(location.getYaw() + 180.0f), 0.0f);
+        hologramManager.move(hologram, target);
+        config.send(sender, "leaderboard-hologram.messages.moved", hologramResolvers(hologram));
+    }
+
+    private void handleHologramTeleport(CommandSender sender, String[] args) {
+        if (args.length != 4) {
+            sendUsage(sender, "hologram");
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            config.send(sender, "player-only");
+            return;
+        }
+        LeaderboardHologram hologram = findHologram(sender, args[3]);
+        if (hologram == null) {
+            return;
+        }
+        Location location = hologram.location();
+        if (location == null) {
+            config.send(sender, "leaderboard-hologram.messages.teleport-failed", hologramResolvers(hologram));
+            return;
+        }
+        player.teleport(location);
+        config.send(sender, "leaderboard-hologram.messages.teleported", hologramResolvers(hologram));
+    }
+
+    private void handleHologramScale(CommandSender sender, String[] args) {
+        if (args.length != 5) {
+            sendUsage(sender, "hologram");
+            return;
+        }
+        LeaderboardHologram hologram = findHologram(sender, args[3]);
+        if (hologram == null) {
+            return;
+        }
+        double scale;
+        try {
+            scale = parseDecimal(args[4]);
+        } catch (NumberFormatException e) {
+            sendInvalidScale(sender);
+            return;
+        }
+        if (scale < config.hologramMinScale() || scale > config.hologramMaxScale()) {
+            sendInvalidScale(sender);
+            return;
+        }
+        hologramManager.setScale(hologram, scale);
+        config.send(sender, "leaderboard-hologram.messages.scaled", hologramResolvers(hologram));
+    }
+
+    private void handleHologramRemove(CommandSender sender, String[] args) {
+        if (args.length != 4) {
+            sendUsage(sender, "hologram");
+            return;
+        }
+        LeaderboardHologram hologram = findHologram(sender, args[3]);
+        if (hologram == null) {
+            return;
+        }
+        hologramManager.remove(hologram.id());
+        config.send(sender, "leaderboard-hologram.messages.removed", hologramResolvers(hologram));
+    }
+
+    private void handleHologramList(CommandSender sender, String[] args) {
+        if (args.length != 3) {
+            sendUsage(sender, "hologram");
+            return;
+        }
+        List<LeaderboardHologram> all = hologramManager.all();
+        config.sendRaw(sender, "leaderboard-hologram.list.header",
+                Placeholder.unparsed("count", Integer.toString(all.size())));
+        if (all.isEmpty()) {
+            config.sendRaw(sender, "leaderboard-hologram.list.empty");
+            return;
+        }
+        for (LeaderboardHologram hologram : all) {
+            TagResolver[] base = hologramResolvers(hologram);
+            Component teleportButton = button("teleport",
+                    "/sponge leaderboard hologram teleport " + hologram.id(), base);
+            Component moveButton = button("move",
+                    "/sponge leaderboard hologram tphere " + hologram.id(), base);
+            Component removeButton = button("remove",
+                    "/sponge leaderboard hologram remove " + hologram.id(), base);
+            TagResolver[] resolvers = new TagResolver[base.length + 3];
+            System.arraycopy(base, 0, resolvers, 0, base.length);
+            resolvers[base.length] = Placeholder.component("teleport_button", teleportButton);
+            resolvers[base.length + 1] = Placeholder.component("move_button", moveButton);
+            resolvers[base.length + 2] = Placeholder.component("remove_button", removeButton);
+            config.sendRaw(sender, "leaderboard-hologram.list.entry", resolvers);
+        }
+    }
+
+    private Component button(String name, String command, TagResolver[] resolvers) {
+        String base = "leaderboard-hologram.list.buttons." + name;
+        Component label = config.component(base, resolvers);
+        Component hover = config.component(base + "-hover", resolvers);
+        return label.clickEvent(ClickEvent.runCommand(command)).hoverEvent(HoverEvent.showText(hover));
+    }
+
+    private LeaderboardHologram findHologram(CommandSender sender, String rawId) {
+        String id = HologramManager.normalizeId(rawId);
+        LeaderboardHologram hologram = hologramManager.find(id).orElse(null);
+        if (hologram == null) {
+            config.send(sender, "leaderboard-hologram.messages.not-found", Placeholder.unparsed("id", id));
+        }
+        return hologram;
+    }
+
+    private void sendInvalidScale(CommandSender sender) {
+        config.send(sender, "leaderboard-hologram.messages.invalid-scale",
+                Placeholder.unparsed("min", formatDecimal(config.hologramMinScale())),
+                Placeholder.unparsed("max", formatDecimal(config.hologramMaxScale())));
+    }
+
+    private void sendInvalidStat(CommandSender sender, String input) {
+        config.send(sender, "leaderboard-invalid-stat",
+                Placeholder.unparsed("input", input),
+                Placeholder.unparsed("stats", String.join(", ", STAT_OPTIONS)));
+    }
+
+    private TagResolver[] hologramResolvers(LeaderboardHologram hologram) {
+        TagResolver[] base = config.statResolvers(hologram.stat());
+        TagResolver[] all = new TagResolver[base.length + 6];
+        System.arraycopy(base, 0, all, 0, base.length);
+        all[base.length] = Placeholder.unparsed("id", hologram.id());
+        all[base.length + 1] = Placeholder.unparsed("world", hologram.worldName());
+        all[base.length + 2] = Placeholder.unparsed("x", formatDecimal(hologram.x()));
+        all[base.length + 3] = Placeholder.unparsed("y", formatDecimal(hologram.y()));
+        all[base.length + 4] = Placeholder.unparsed("z", formatDecimal(hologram.z()));
+        all[base.length + 5] = Placeholder.unparsed("scale", formatDecimal(hologram.scale()));
+        return all;
+    }
+
+    private static double parseCoordinate(String raw, double base, boolean hasBase) {
+        String text = raw.trim();
+        boolean relative = text.startsWith("~");
+        if (relative && !hasBase) {
+            throw new NumberFormatException("relative coordinate without a player position");
+        }
+        String number = relative ? text.substring(1) : text;
+        double offset = 0.0;
+        if (!number.isEmpty()) {
+            if (!NUMBER_PATTERN.matcher(number).matches()) {
+                throw new NumberFormatException("not a number");
+            }
+            offset = Double.parseDouble(number);
+            if (!Double.isFinite(offset)) {
+                throw new NumberFormatException("not a finite number");
+            }
+        }
+        double value = relative ? base + offset : offset;
+        if (!Double.isFinite(value) || Math.abs(value) > MAX_COORDINATE) {
+            throw new NumberFormatException("coordinate out of range");
+        }
+        return value;
+    }
+
+    private static double parseDecimal(String raw) {
+        String text = raw.trim();
+        if (!NUMBER_PATTERN.matcher(text).matches()) {
+            throw new NumberFormatException("not a number");
+        }
+        double value = Double.parseDouble(text);
+        if (!Double.isFinite(value)) {
+            throw new NumberFormatException("not a finite number");
+        }
+        return value;
+    }
+
+    private static float snapYaw(float yaw) {
+        float snapped = Math.round(yaw / 45.0f) * 45.0f;
+        snapped %= 360.0f;
+        if (snapped > 180.0f) {
+            snapped -= 360.0f;
+        } else if (snapped <= -180.0f) {
+            snapped += 360.0f;
+        }
+        return snapped;
+    }
+
+    private static String formatDecimal(double value) {
+        String text = String.format(Locale.US, "%.2f", value);
+        if (text.indexOf('.') >= 0) {
+            text = text.replaceAll("0+$", "").replaceAll("\\.$", "");
+        }
+        return text.equals("-0") ? "0" : text;
     }
 
     // ------------------------------------------------------------------ helpers
@@ -342,11 +742,13 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             sendHelpLine(sender, "bal");
             sendHelpLine(sender, "pay");
             sendHelpLine(sender, "baltop");
+            sendHelpLine(sender, "leaderboard");
             sendHelpLine(sender, "shop");
         }
         if (admin) {
             sendHelpLine(sender, "give");
             sendHelpLine(sender, "set");
+            sendHelpLine(sender, "hologram");
             sendHelpLine(sender, "reload");
         }
     }

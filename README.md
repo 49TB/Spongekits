@@ -3,14 +3,22 @@
 A standalone virtual and physical coin economy plugin for **Paper 1.21.11** (Java 21). SpongeKits
 needs no Vault and no other economy plugin: player balances are stored in a flat YAML file, coins
 can be withdrawn as tagged items and deposited back, players can spend coins in a configurable
-shop, and every player kill in PvP pays the killer **+1 coin**.
+shop, and every player kill in PvP pays the killer **+1 coin**. It also tracks persistent `kills`,
+`deaths`, `baltop` and `playtime` stats, with an animated leaderboard GUI and a
+packet-personalized 3D leaderboard hologram for every stat.
 
 ## Features
 
 - **Virtual balance** for every player, stored by UUID, with the last known player name cached so
   `/sponge bal <player>` also works for offline players who have joined before.
 - **PvP kill reward**: when a player is killed by another player, the killer receives **+1 coin**
-  with a chat message and an action bar confirmation.
+  with a chat message and an action bar confirmation, and the kill and death are added to their
+  persistent stats.
+- **Persistent stats** (`kills`, `deaths`, `baltop`, `playtime`): stored per player UUID next to
+  the balance. Kills count PvP kills only, deaths count every death, and playtime syncs with the
+  vanilla play-time statistic on join and quit and is flushed every 60 seconds, so existing
+  players keep their history. Values display as `2,324`, `1.27T`, `467.21B`, `757h`, `45m` or
+  `42s`.
 - **Bank GUI** (`/sponge bank`): live balance display, withdraw and deposit buttons, all protected
   against item theft and duplication.
 - **Player payments** (`/sponge pay <player> <amount>`): send virtual coins to an online or
@@ -20,10 +28,16 @@ shop, and every player kill in PvP pays the killer **+1 coin**.
   `1.2T`) or `COMMAS` mode (`1,500`, `250,000`, `9,960,000,000`), with optional per-place
   overrides for balances and the leaderboard.
 - **Full config (`config.yml`)**: change every message, prefix, GUI title, item name, lore line,
-  button status and number setting. MiniMessage tags, legacy `&` codes and `&#RRGGBB` hex colors
-  all work. Run `/sponge reload` to apply edits without restarting the server.
-- **Animated leaderboard** (`/sponge baltop`): a paginated chest menu with the richest players on
-  player heads, filled in with a short pop-in animation, page arrows and sound effects.
+  button status, stat theme color, hologram line, rank symbol and number setting. MiniMessage
+  tags, legacy `&` codes and `&#RRGGBB` hex colors all work. Run `/sponge reload` to apply edits
+  without restarting the server.
+- **Animated leaderboard GUIs** (`/sponge leaderboard <kills|deaths|baltop|playtime>`, with
+  `/sponge baltop` as an alias): a paginated chest menu with ranked player heads, a short pop-in
+  animation, page arrows and sound effects, themed per stat.
+- **Personalized 3D leaderboard holograms** (`/sponge leaderboard hologram ...`): transparent
+  `TextDisplay` holograms showing the top 10 in the stat's theme style, with a private bottom line
+  (`Your Kills: 635`) rendered per viewer through per-player entity visibility, automatic refresh
+  and full management commands (`summon`, `move`, `tphere`, `scale`, `remove`, `list`).
 - **Configurable shop** (`/sponge shop`): a paginated chest menu with six categories (armor,
   tools and weapons, misc, potions, enchanted books and crate keys) loaded from `shop.yml`.
   Players can sort their own inventory while the shop is open. Items that do not fit are dropped
@@ -35,7 +49,8 @@ shop, and every player kill in PvP pays the killer **+1 coin**.
   coins cannot be turned into gold ingots or gold blocks in crafting tables or crafters, nor
   renamed or combined in anvils.
 - **Safe storage**: asynchronous saves on a single background thread, atomic file replacement and a
-  final synchronous save on shutdown.
+  final synchronous save on shutdown. Holograms live in `holograms.yml`; restarts and chunk
+  reloads never duplicate or lose them.
 
 ## Download
 
@@ -59,26 +74,34 @@ shop, and every player kill in PvP pays the killer **+1 coin**.
 | `/sponge bal` | Shows your own coin balance. | `sponge.use` |
 | `/sponge bal <player>` | Shows another player's balance (online or previously joined offline players). | `sponge.use` |
 | `/sponge pay <player> <amount>` | Sends virtual coins to another player. | `sponge.use` |
-| `/sponge baltop` | Opens the animated leaderboard menu. | `sponge.use` |
+| `/sponge baltop` | Alias for `/sponge leaderboard baltop`. | `sponge.use` |
+| `/sponge leaderboard <kills\|deaths\|baltop\|playtime>` | Opens the animated leaderboard menu for a stat. | `sponge.use` |
+| `/sponge leaderboard hologram summon <stat> [id]` | Summons a hologram at your position (`<stat>_1`, `<stat>_2`, ... when no ID is given). | `sponge.admin` |
+| `/sponge leaderboard hologram move <id> [x y z]` | Moves a hologram to your position, or to coordinates (`~` offsets are relative to you). | `sponge.admin` |
+| `/sponge leaderboard hologram tphere <id>` | Moves a hologram to your current position. | `sponge.admin` |
+| `/sponge leaderboard hologram scale <id> <size>` | Sets the hologram scale (`0.2` to `5.0` by default). | `sponge.admin` |
+| `/sponge leaderboard hologram remove <id>` | Removes a hologram from the world and from `holograms.yml`. | `sponge.admin` |
+| `/sponge leaderboard hologram list` | Lists all holograms with clickable `[Teleport]`, `[Move Here]` and `[Remove]` buttons. | `sponge.admin` |
 | `/sponge shop` | Opens the Sponge shop menu. | `sponge.use` |
 | `/sponge give <player> <amount>` | Adds coins to a player's balance (admin helper). | `sponge.admin` |
 | `/sponge set <player> <amount>` | Sets a player's balance exactly (admin helper). `0` is allowed. | `sponge.admin` |
-| `/sponge reload` | Reloads `config.yml` and `shop.yml` live without a restart. | `sponge.admin` |
+| `/sponge reload` | Reloads `config.yml`, `shop.yml` and `holograms.yml` live without a restart. | `sponge.admin` |
 
 Amount arguments accept plain numbers (`1000`), comma numbers (`1,000`), and case-insensitive
 suffixes: `k` = thousand, `m` = million, `b` = billion, `t` = trillion (`10k`, `1.5m`, `2b`,
 `9.96b`, `1t`). Negative numbers, `NaN`, `Infinity`, overflow and non-zero values under 1 coin
 (such as `0.5`) are rejected. Fractional remainders are truncated.
 
-Tab completion suggests subcommands, known player names and amount examples (`100`, `1k`,
-`10k`, `100k`, `1m`) according to the sender's permissions.
+Tab completion suggests subcommands, known player names, amount examples (`100`, `1k`, `10k`,
+`100k`, `1m`), the four leaderboard stats, hologram actions and existing hologram IDs according to
+the sender's permissions.
 
 ### Permissions
 
 | Permission | Default | Description |
 | --- | --- | --- |
-| `sponge.use` | Everyone | Use `/sponge bank`, `/sponge bal`, `/sponge pay`, `/sponge baltop` and `/sponge shop`. |
-| `sponge.admin` | Operators | Use `/sponge give`, `/sponge set` and `/sponge reload`. Includes `sponge.use`. |
+| `sponge.use` | Everyone | Use `/sponge bank`, `/sponge bal`, `/sponge pay`, `/sponge baltop`, `/sponge leaderboard` (GUIs) and `/sponge shop`. |
+| `sponge.admin` | Operators | Use `/sponge give`, `/sponge set`, `/sponge reload` and `/sponge leaderboard hologram`. Includes `sponge.use`. |
 
 ## Bank GUI
 
@@ -116,37 +139,137 @@ Row 3:  [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ]
   are saved asynchronously. The sender always gets a confirmation with the new balance; an online
   target also gets a message about the coins they received.
 
-## Baltop GUI
+## Stats
 
-Run `/sponge baltop` to open a 6-row (54-slot) leaderboard menu:
+SpongeKits tracks four stats per player UUID in `balances.yml`, next to the balance:
+
+- **baltop:** the virtual coin balance, shown with the configured number format (`SHORT`: `1.27T`,
+  `467.21B`; or `COMMAS`).
+- **kills:** PvP kills, shown with commas (`2,324`). A kill counts only when another player lands
+  it (`killer != null` and `killer != victim`); mob kills, suicides and environmental deaths add
+  no kill.
+- **deaths:** every death of the player, shown with commas (`412`), including PvP, mob and
+  environmental deaths.
+- **playtime:** active playtime in seconds, shown as `757h` for an hour or more, `45m` below an
+  hour and `42s` below a minute. On join the stored value is raised to the vanilla play-time
+  statistic (`Statistic.PLAY_ONE_MINUTE`) when that is higher, so players who played before stat
+  tracking keep their history. Live values follow the session's vanilla tick baseline; playtime
+  is flushed every 60 seconds while online, on quit and on shutdown, so no ticks are lost.
+
+Every player who has joined has an account and a stat entry, including zero values. Accounts from
+older versions (`version: 1` in `balances.yml`) load with zero kills, deaths and playtime and are
+saved as version 2 on the next save.
+
+## Leaderboard GUIs
+
+Run `/sponge leaderboard <kills|deaths|baltop|playtime>` to open a 6-row (54-slot) leaderboard
+menu; `/sponge baltop` is an alias for `/sponge leaderboard baltop`.
 
 ```
 Row 1-5: [Head #1 ] [Head #2 ] ... [Head #45]
 Row 6:   [Prev] [ ] [ ] [ ] [Page X / Y] [ ] [ ] [ ] [Next]
 ```
 
-- **Ranked heads (slots 0-44):** the top 45 players per page, sorted from the highest balance to
-  the lowest. Page 1 shows ranks `#1` to `#45`, page 2 shows `#46` to `#90`, and so on. Each head
-  shows `<PlayerName> (#<Rank>)` and a lore line `Balance: <formatted balance>` using the
-  configured number format (default `SHORT`, for example `1.5K`; switch to `COMMAS` for `1,500`).
+Default titles and theme colors (all set in `leaderboard-stats` and `leaderboard-gui`):
+
+| Stat | GUI title | Theme |
+| --- | --- | --- |
+| `baltop` | `<green>Top Balance` | green |
+| `kills` | `<red>Top Player Kills` | red |
+| `deaths` | `<dark_red>Top Deaths` | dark red |
+| `playtime` | `<aqua>Top Playtime` | aqua |
+
+- **Ranked heads (slots 0-44):** the top 45 players per page, sorted from the highest value to the
+  lowest; equal values are sorted by name. Page 1 shows ranks `#1` to `#45`, page 2 shows `#46` to
+  `#90`, and so on. Each head shows `<white><PlayerName> <gray>(#<Rank>)` and a lore line
+  `<gray><StatLabel>: <StatColor><FormattedValue>`, for example `Kills: 2,324` or `Playtime: 757h`.
 - **Fill animation:** heads pop in 3 at a time, one tick apart, so a full page fills in about
   0.75 seconds. Each tick plays a soft item-pickup sound whose pitch rises from `0.8` to `1.6` as
   the page fills up. The animation task is cancelled immediately when the menu closes or the page
   changes, so sounds never continue after the menu is closed.
 - **Navigation bar (slots 45-53, drawn at once):** slot 45 is a **Previous Page** arrow when
   `page > 1`, slot 49 is the **Page X / Y** info item, and slot 53 is a **Next Page** arrow when
-  more ranked players exist. Turning a page plays the book page-turn sound and starts the fill
-  animation for the new page.
+  more ranked players exist. The info item also shows `Showing ranks <first> to <last>.` and
+  `Sorted by <StatLabel>, highest first.` Turning a page plays the book page-turn sound and starts
+  the fill animation for the new page.
 - **Skins without lag:** online players use their current profile. For offline players a profile
-  is created with `Bukkit.createProfile(uuid, name)` and updated asynchronously with `.update()`, then
-  cached, so opening the menu never blocks the server thread. A head is redrawn as soon as its
-  profile finishes loading.
-- **Caching:** the sorted leaderboard is cached for 7 seconds and rebuilt after any balance or
-  name change, so repeated or spammed `/sponge baltop` commands stay cheap.
-- **Protection:** like the bank, the menu uses its own `InventoryHolder`; every click and drag is
+  is created with `Bukkit.createProfile(uuid, name)` and updated asynchronously with `.update()`,
+  then cached, so opening the menu never blocks the server thread. A head is redrawn as soon as
+  its profile finishes loading.
+- **Caching:** a sorted leaderboard is cached for 7 seconds (1 second for playtime) and rebuilt
+  after any stat change, so repeated or spammed leaderboard commands stay cheap.
+- **Protection:** like the bank, each menu uses its own `InventoryHolder`; every click and drag is
   cancelled. Only a plain left or right click on an available page arrow turns the page.
-- Zero balances are included: every player who has joined the server has an account and appears
-  on the leaderboard, ranked below players with coins.
+- Zero values are included: every player who has joined the server has an account and appears on
+  every leaderboard, ranked below players with higher values.
+
+## Leaderboard Holograms
+
+Admins (`sponge.admin`) can place 3D leaderboard boards with
+`/sponge leaderboard hologram summon <stat> [id]`. With the default config a hologram looks like
+this (Alice is viewing it):
+
+```
+Top Balance
+LEADERBOARD
+
+① RichOne | 1.27T
+② MidTwo | 467.21B
+...
+⑩ ---
+
+Your Money: 5
+```
+
+- **Rendering:** every hologram is a transparent `TextDisplay` with no background box (background
+  alpha `0`), a drop shadow, alignment `center` and line width `200` pixels. By default text uses
+  billboard mode `VERTICAL` (turns left and right to face the viewer and stays upright); `CENTER`,
+  `FIXED` and `HORIZONTAL` are also available. The configured scale is applied with the display's
+  transformation.
+- **Header:** line 1 is the bold stat title (`leaderboard-stats.<stat>.hologram-title`), line 2 is
+  the subtitle (`<white>LEADERBOARD`), line 3 is blank. Every title, color, rank symbol, line
+  format and the `Your ...` text can be changed in `config.yml`.
+- **Top entries:** up to 10 ranked players (`leaderboard-hologram.top-entries`), each line built
+  from `entry-format` with circled rank symbols `①` to `⑩` in the stat's theme color, the player
+  name in white and the value in the theme color. Ranks without a player use `empty-entry-format`
+  (`---`).
+- **Personal bottom line:** after a blank spacer line, `your-line-format` shows the viewer's own
+  stat (`Your Money: 5`, `Your Kills: 635`, `Your Playtime: 266h`, `Your Deaths: 12`).
+- **One hologram, many views:** for every online viewer in the hologram's world the plugin spawns
+  a private, non-persistent `TextDisplay` at the hologram location. It is hidden from everyone by
+  default (`setVisibleByDefault(false)`) and shown only to its viewer with `Player#showEntity`, so
+  all players in front of the same hologram read the same top list with their own personal bottom
+  line. Displays carry the persistent data tags `spongekits:leaderboard_hologram_id` and
+  `spongekits:leaderboard_hologram_viewer`.
+- **Automatic refresh:** text is rebuilt every `update-interval-seconds` (default `5`, range
+  1-300) and on `/sponge reload`. A refresh also restores missing displays and re-syncs viewers.
+- **Chunk handling and restarts:** `holograms.yml` is the single source of truth. A viewer's
+  display exists only while the viewer is online in the hologram's world and the hologram's chunk
+  is loaded. When the chunk unloads, the views are dropped so the chunk can unload normally; when
+  it loads again, or when a player joins or teleports in, exactly one view per viewer is spawned.
+  Leftover displays are removed on startup and non-persistent displays never survive a restart, so
+  restarts and chunk reloads never duplicate or lose a hologram.
+- **Summon:** `/sponge leaderboard hologram summon <stat> [id]` places the hologram at the admin's
+  exact position with pitch `0` and the yaw snapped to the nearest 45 degrees so the text faces
+  the admin, at scale `1.0`. Without an ID it uses `<stat>_1`, `<stat>_2`, ... (the first free
+  number). IDs are 1 to 32 letters, numbers, underscores or dashes (`[a-z0-9_-]`) and are stored
+  in lowercase.
+- **Move:** `/sponge leaderboard hologram move <id>` and `tphere <id>` move the hologram to your
+  exact position and turn it to face you. `move <id> <x> <y> <z>` moves it within its current
+  world; coordinates starting with `~` are offsets from your position (the console must use
+  absolute numbers).
+- **Scale:** `/sponge leaderboard hologram scale <id> <size>` sets the scale from `0.2` to `5.0`
+  (configurable with `min-scale` and `max-scale`) and updates the live display immediately.
+- **Remove:** `/sponge leaderboard hologram remove <id>` deletes the live displays and the
+  `holograms.yml` entry.
+- **List:** `/sponge leaderboard hologram list` shows a header and one line per hologram with ID,
+  stat, world, coordinates, scale, and clickable `[Teleport]`, `[Move Here]` and `[Remove]`
+  buttons. `[Teleport]` runs `teleport <id>` (alias `tp`), which teleports you to the hologram and
+  reports when its world is not loaded; `[Move Here]` runs `tphere <id>`; `[Remove]` runs
+  `remove <id>`. Button labels and hover lines are configurable.
+- **Reload:** `/sponge reload` re-reads `config.yml` and `holograms.yml` and rebuilds every
+  display. If `holograms.yml` cannot be read, the reload reports failure and the previously loaded
+  holograms stay active in memory.
 
 ## Physical Coin Item
 
@@ -234,14 +357,22 @@ user-facing text and number setting:
 - **Physical coin:** `coin-item.name` and `coin-item.lore`.
 - **Bank GUI:** title, balance item, all eight withdraw/deposit button names and lore lines, button
   status texts and action bar messages.
-- **Baltop GUI:** title, player head name and lore, previous/next page buttons, page info item and
-  summary lines, and the fallback name for accounts without a known player name.
+- **Leaderboard stats:** `leaderboard-stats.<stat>` for `baltop`, `kills`, `deaths` and
+  `playtime` (`color`, `label`, `your-label`, `gui-title`, `hologram-title`).
+- **Leaderboard GUIs:** `leaderboard-gui` (unknown player name, head name and lore, previous/next
+  page buttons, page info item, rank summary lines and empty page text).
+- **Leaderboard holograms:** `leaderboard-hologram` (`update-interval-seconds`, `billboard`,
+  `shadow`, `see-through`, `line-width`, `top-entries`, `min-scale`, `max-scale`, `subtitle`,
+  `entry-format`, `empty-entry-format`, `your-line-format`, `rank-symbols`, management `messages`
+  and the `list` header, entry line, empty text and clickable button text/hover lines).
 - **Shop GUI and messages:** `shop-gui` titles, category extra lore, item price and action lore,
   balance item, page arrows and back button; top-level `shop-purchased`, `shop-not-enough-coins`,
   `shop-inventory-full-dropped` and `shop-purchase-failed` messages.
 - **Number format:** `number-format.mode` (`SHORT` or `COMMAS`), `number-format.short-decimals`
   (0-4, trailing zeros are always removed), `number-format.balance-mode` and
-  `number-format.baltop-mode` (each `DEFAULT`, `SHORT` or `COMMAS`).
+  `number-format.baltop-mode` (each `DEFAULT`, `SHORT` or `COMMAS`). `baltop-mode` applies to
+  `/sponge baltop`, the baltop leaderboard GUI and baltop holograms. Kills and deaths are always
+  shown with commas, and playtime is shown as `Nh`, `Nm` or `Ns`.
 
 Colors can be written as MiniMessage (`<#FFE090>`, `<gradient:#FFE090:#FFC326>`, `<bold>`), legacy
 codes (`&a`, `&l`, `&8`) or legacy hex (`&#RRGGBB`); both styles can be mixed in one string.
@@ -257,33 +388,68 @@ optional console commands. Offers with an amount larger than one stack, such as 
 minecarts, are delivered as several stacks that add up to the configured amount. `shop.yml` is loaded and validated when the plugin starts, and invalid
 entries are skipped with a warning in the server console.
 
-Edit either file, then run `/sponge reload` in game or from the console (requires `sponge.admin`).
-Changes apply immediately to messages, new items, open bank menus, open leaderboard menus and open
-shop menus. If either file has a YAML error, the reload fails with a clear message and the
-previous settings stay active; the error is written to the server console.
+Edit the files, then run `/sponge reload` in game or from the console (requires `sponge.admin`).
+Changes apply immediately to messages, new items, open bank menus, open leaderboard menus, open
+shop menus and holograms (`config.yml` and `holograms.yml` are read again and every display is
+rebuilt). If `config.yml`, `shop.yml` or `holograms.yml` has a YAML error, the reload fails with
+a clear message and the previous settings stay active; the error is written to the server console.
 
 ## Storage
 
-Balances are stored in `plugins/SpongeKits/balances.yml`:
+Balances and stats are stored in `plugins/SpongeKits/balances.yml`:
 
 ```yaml
-version: 1
+version: 2
 players:
   <uuid>:
     name: Steve
     balance: 42
+    kills: 7
+    deaths: 3
+    playtime-seconds: 3600
 ```
 
-- Balances are `long` values, default `0`, with a maximum of `1,000,000,000,000,000` coins.
+- Balances are `long` values, default `0`, with a maximum of `1,000,000,000,000,000` coins. Kills,
+  deaths and playtime are `long` values, default `0`.
+- Files from older versions (`version: 1`, balance and name only) load cleanly: kills, deaths and
+  playtime start at `0`, and the next save writes the new fields as `version: 2`.
 - Player names are cached in the same file, which enables offline `/sponge bal <player>` lookups
-  and tab completion; a joining player's name and balance are recorded automatically.
+  and tab completion; a joining player's name is recorded automatically.
 - Every change queues an asynchronous save on one background thread; changes made in quick
-  succession are merged into the next save, and saves never overlap.
+  succession are merged into the next save, and saves never overlap. Playtime is flushed every 60
+  seconds, on quit and on shutdown, so at most 60 seconds of playtime can be lost on a crash.
 - Each save writes a temporary file and then moves it over `balances.yml` (atomic where the file
   system supports it), so a crash cannot leave a half-written file.
 - On shutdown the plugin waits for pending saves and writes a final snapshot synchronously.
 - A file that cannot be read is moved aside as `balances.yml.corrupt-<timestamp>` instead of being
   overwritten.
+
+Placed leaderboard holograms are stored in `plugins/SpongeKits/holograms.yml`:
+
+```yaml
+version: 1
+holograms:
+  kills_1:
+    stat: kills
+    world: world
+    x: 2000.0
+    y: -60.0
+    z: 2000.0
+    yaw: -90.0
+    pitch: 0.0
+    scale: 1.25
+```
+
+- `holograms.yml` is the single source of truth for placed holograms and is written as soon as a
+  hologram is summoned, moved, scaled or removed (temporary file plus atomic replace, like
+  `balances.yml`).
+- Each hologram stores its ID, stat (`kills`, `deaths`, `baltop` or `playtime`), world name,
+  coordinates, yaw, pitch and scale. Entries with an unknown stat, invalid ID or bad coordinates
+  are skipped with a warning in the server console.
+- A file that cannot be read on startup is moved aside as `holograms.yml.corrupt-<timestamp>` and
+  the server starts with no holograms. During `/sponge reload`, an unreadable file leaves the
+  previously loaded holograms active. A file with a newer format version loads with a console
+  warning.
 
 ## Building
 

@@ -1,4 +1,4 @@
-package net.spongekits.baltop;
+package net.spongekits.leaderboard;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import net.kyori.adventure.text.Component;
@@ -6,7 +6,8 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.spongekits.config.PluginConfig;
 import net.spongekits.economy.EconomyManager;
-import net.spongekits.economy.LeaderboardEntry;
+import net.spongekits.stats.StatEntry;
+import net.spongekits.stats.StatType;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Sound;
@@ -22,19 +23,20 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The Sponge Baltop chest menu. One instance belongs to one open menu of one player.
+ * A paginated stat leaderboard chest menu for one stat and one player.
  *
- * <p>The menu uses the {@link InventoryHolder} pattern: every click and drag in a view whose
- * top inventory is held by this class is cancelled by {@link BaltopGuiManager}. Slots 0 to 44
- * hold the ranked player heads of the current page. The bottom row (slots 45 to 53) holds the
- * navigation bar, which is drawn immediately when a page is shown.</p>
+ * <p>Every stat uses the same layout as the classic baltop menu. The menu uses the
+ * {@link InventoryHolder} pattern: every click and drag in a view whose top inventory is held
+ * by this class is cancelled by {@link LeaderboardGuiManager}. Slots 0 to 44 hold the ranked
+ * player heads of the current page. The bottom row (slots 45 to 53) holds the navigation bar,
+ * which is drawn immediately when a page is shown.</p>
  *
- * <p>Every text, the title and the number format come from {@code config.yml}. Turning a page
- * creates a new inventory so the title can show the new page placeholders. Only one animation
- * runs per menu: {@link #showPage(int, boolean)} and {@link #markClosed()} cancel the previous
- * task, and every tick checks that this menu is still the player's open menu.</p>
+ * <p>Every text, the stat title and the number format come from {@code config.yml}. Turning a
+ * page creates a new inventory so the title can show the new page placeholders. Only one
+ * animation runs per menu: {@link #showPage(int, boolean)} and {@link #markClosed()} cancel
+ * the previous task, and every tick checks that this menu is still the player's open menu.</p>
  */
-public final class BaltopGui implements InventoryHolder {
+public final class LeaderboardGui implements InventoryHolder {
 
     /** Menu size: 6 rows. */
     public static final int SIZE = 54;
@@ -61,23 +63,26 @@ public final class BaltopGui implements InventoryHolder {
     private final EconomyManager economy;
     private final HeadProfileCache heads;
     private final PluginConfig config;
+    private final StatType stat;
     private Inventory inventory;
 
     private int page = 1;
     private int totalPages = 1;
-    private List<LeaderboardEntry> pageEntries = List.of();
+    private List<StatEntry> pageEntries = List.of();
     /** Number of entries of the current page already placed by the animation. */
     private int shownEntries;
     private BukkitTask animationTask;
     private boolean closed;
 
-    public BaltopGui(Plugin plugin, Player owner, EconomyManager economy, HeadProfileCache heads, PluginConfig config) {
+    public LeaderboardGui(Plugin plugin, Player owner, EconomyManager economy, HeadProfileCache heads,
+                          PluginConfig config, StatType stat) {
         this.plugin = plugin;
         this.owner = owner;
         this.ownerId = owner.getUniqueId();
         this.economy = economy;
         this.heads = heads;
         this.config = config;
+        this.stat = stat;
     }
 
     @Override
@@ -91,6 +96,10 @@ public final class BaltopGui implements InventoryHolder {
 
     public UUID getOwnerId() {
         return ownerId;
+    }
+
+    public StatType getStat() {
+        return stat;
     }
 
     public boolean isOwner(Player player) {
@@ -129,7 +138,7 @@ public final class BaltopGui implements InventoryHolder {
      */
     public void showPage(int requestedPage, boolean reopen) {
         cancelAnimation();
-        List<LeaderboardEntry> all = economy.getLeaderboard();
+        List<StatEntry> all = economy.getLeaderboard(stat);
         totalPages = Math.max(1, (all.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         page = Math.max(1, Math.min(requestedPage, totalPages));
         int from = (page - 1) * PAGE_SIZE;
@@ -168,7 +177,7 @@ public final class BaltopGui implements InventoryHolder {
             return;
         }
         for (int index = 0; index < shownEntries && index < pageEntries.size(); index++) {
-            LeaderboardEntry entry = pageEntries.get(index);
+            StatEntry entry = pageEntries.get(index);
             if (entry.uuid().equals(uuid)) {
                 inventory.setItem(index, createHead(entry, rankOf(index)));
             }
@@ -196,10 +205,12 @@ public final class BaltopGui implements InventoryHolder {
     // ------------------------------------------------------------------ rendering
 
     private Component createTitle() {
-        return config.component("baltop-gui.title",
-                Placeholder.unparsed("player", owner.getName()),
-                Placeholder.unparsed("page", Integer.toString(page)),
-                Placeholder.unparsed("max_page", Integer.toString(totalPages)));
+        return config.component("leaderboard-stats." + stat.key() + ".gui-title",
+                withStat(
+                        Placeholder.unparsed("player", owner.getName()),
+                        Placeholder.unparsed("page", Integer.toString(page)),
+                        Placeholder.unparsed("max_page", Integer.toString(totalPages)),
+                        Placeholder.unparsed("total_pages", Integer.toString(totalPages))));
     }
 
     private void renderNavigationBar() {
@@ -208,11 +219,11 @@ public final class BaltopGui implements InventoryHolder {
             inventory.setItem(slot, pane);
         }
         if (page > 1) {
-            inventory.setItem(PREVIOUS_SLOT, createPageButton("baltop-gui.prev-page", page - 1));
+            inventory.setItem(PREVIOUS_SLOT, createPageButton("leaderboard-gui.prev-page", page - 1));
         }
         inventory.setItem(INFO_SLOT, createPageInfo());
         if (page < totalPages) {
-            inventory.setItem(NEXT_SLOT, createPageButton("baltop-gui.next-page", page + 1));
+            inventory.setItem(NEXT_SLOT, createPageButton("leaderboard-gui.next-page", page + 1));
         }
     }
 
@@ -239,7 +250,7 @@ public final class BaltopGui implements InventoryHolder {
     }
 
     private void placeEntry(int index) {
-        LeaderboardEntry entry = pageEntries.get(index);
+        StatEntry entry = pageEntries.get(index);
         inventory.setItem(index, createHead(entry, rankOf(index)));
     }
 
@@ -257,13 +268,12 @@ public final class BaltopGui implements InventoryHolder {
     }
 
     private ItemStack createPageButton(String path, int targetPage) {
-        TagResolver[] resolvers = {
+        TagResolver[] resolvers = withStat(
+                Placeholder.unparsed("player", owner.getName()),
                 Placeholder.unparsed("page", Integer.toString(targetPage)),
                 Placeholder.unparsed("current_page", Integer.toString(page)),
                 Placeholder.unparsed("max_page", Integer.toString(totalPages)),
-                Placeholder.unparsed("total_pages", Integer.toString(totalPages)),
-                Placeholder.unparsed("player", owner.getName())
-        };
+                Placeholder.unparsed("total_pages", Integer.toString(totalPages)));
         ItemStack item = new ItemStack(Material.ARROW);
         item.editMeta(meta -> {
             meta.displayName(config.itemComponent(path + ".name", resolvers));
@@ -273,60 +283,65 @@ public final class BaltopGui implements InventoryHolder {
     }
 
     private ItemStack createPageInfo() {
-        TagResolver[] base = {
+        TagResolver[] base = withStat(
+                Placeholder.unparsed("player", owner.getName()),
                 Placeholder.unparsed("page", Integer.toString(page)),
                 Placeholder.unparsed("max_page", Integer.toString(totalPages)),
-                Placeholder.unparsed("total_pages", Integer.toString(totalPages)),
-                Placeholder.unparsed("player", owner.getName())
-        };
+                Placeholder.unparsed("total_pages", Integer.toString(totalPages)));
         Component rankSummary;
         if (pageEntries.isEmpty()) {
-            rankSummary = config.itemComponent("baltop-gui.page-info.empty-rank-summary", base);
+            rankSummary = config.itemComponent("leaderboard-gui.page-info.empty-rank-summary", base);
         } else {
-            TagResolver[] rankResolvers = {
+            TagResolver[] rankResolvers = withStat(
+                    Placeholder.unparsed("player", owner.getName()),
                     Placeholder.unparsed("first_rank", Integer.toString(rankOf(0))),
                     Placeholder.unparsed("last_rank", Integer.toString(rankOf(pageEntries.size() - 1))),
                     Placeholder.unparsed("page", Integer.toString(page)),
                     Placeholder.unparsed("max_page", Integer.toString(totalPages)),
-                    Placeholder.unparsed("player", owner.getName())
-            };
-            rankSummary = config.itemComponent("baltop-gui.page-info.rank-summary", rankResolvers);
+                    Placeholder.unparsed("total_pages", Integer.toString(totalPages)));
+            rankSummary = config.itemComponent("leaderboard-gui.page-info.rank-summary", rankResolvers);
         }
-        TagResolver[] resolvers = new TagResolver[base.length + 1];
-        System.arraycopy(base, 0, resolvers, 0, base.length);
-        resolvers[base.length] = Placeholder.component("rank_summary", rankSummary);
+        TagResolver[] resolvers = withStat(
+                Placeholder.unparsed("player", owner.getName()),
+                Placeholder.unparsed("page", Integer.toString(page)),
+                Placeholder.unparsed("max_page", Integer.toString(totalPages)),
+                Placeholder.unparsed("total_pages", Integer.toString(totalPages)),
+                Placeholder.component("rank_summary", rankSummary));
 
         ItemStack item = new ItemStack(Material.PAPER);
         item.editMeta(meta -> {
-            meta.displayName(config.itemComponent("baltop-gui.page-info.name", resolvers));
-            meta.lore(config.itemLore("baltop-gui.page-info.lore", resolvers));
+            meta.displayName(config.itemComponent("leaderboard-gui.page-info.name", resolvers));
+            meta.lore(config.itemLore("leaderboard-gui.page-info.lore", resolvers));
         });
         return item;
     }
 
-    private ItemStack createHead(LeaderboardEntry entry, int rank) {
-        String displayName = entry.name().isEmpty() ? config.string("baltop-gui.unknown-player") : entry.name();
-        TagResolver[] resolvers = {
+    private ItemStack createHead(StatEntry entry, int rank) {
+        String displayName = entry.name().isEmpty() ? config.string("leaderboard-gui.unknown-player") : entry.name();
+        TagResolver[] resolvers = withStat(
                 Placeholder.unparsed("player", displayName),
                 Placeholder.unparsed("rank", Integer.toString(rank)),
-                Placeholder.unparsed("balance", config.formatBaltop(entry.balance())),
-                Placeholder.unparsed("raw_balance", config.raw(entry.balance())),
-                Placeholder.unparsed("unit", config.unit(entry.balance())),
-                Placeholder.unparsed("unit_title", config.unitTitle(entry.balance())),
-                Placeholder.unparsed("balance_unit", config.unit(entry.balance())),
-                Placeholder.unparsed("balance_unit_title", config.unitTitle(entry.balance()))
-        };
+                Placeholder.unparsed("value", config.formatStat(stat, entry.value())),
+                Placeholder.unparsed("raw_value", config.rawStat(stat, entry.value())));
         ItemStack head = new ItemStack(Material.PLAYER_HEAD);
         PlayerProfile profile = heads.profileFor(entry.uuid(), entry.name().isEmpty() ? null : entry.name());
         SkullMeta meta = (SkullMeta) head.getItemMeta();
         if (meta != null) {
-            meta.displayName(config.itemComponent("baltop-gui.head.name", resolvers));
-            meta.lore(config.itemLore("baltop-gui.head.lore", resolvers));
+            meta.displayName(config.itemComponent("leaderboard-gui.head.name", resolvers));
+            meta.lore(config.itemLore("leaderboard-gui.head.lore", resolvers));
             if (profile != null) {
                 meta.setPlayerProfile(profile);
             }
             head.setItemMeta(meta);
         }
         return head;
+    }
+
+    private TagResolver[] withStat(TagResolver... extra) {
+        TagResolver[] base = config.statResolvers(stat);
+        TagResolver[] all = new TagResolver[base.length + extra.length];
+        System.arraycopy(base, 0, all, 0, base.length);
+        System.arraycopy(extra, 0, all, base.length, extra.length);
+        return all;
     }
 }
