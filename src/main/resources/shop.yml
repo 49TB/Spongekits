@@ -1,0 +1,876 @@
+# ============================================================
+#  SpongeKits shop configuration
+# ============================================================
+# This file controls every shop category and item. All shop messages,
+# titles, buttons and the balance item are in config.yml under
+# "shop-gui" and in the top-level "shop-..." keys.
+#
+# Text format (same as config.yml):
+#   MiniMessage : <#FFE090>, <gradient:#FFE090:#FFC326>, <bold>, ...
+#   Legacy codes: &a, &c, &l, &8 and hex &#RRGGBB
+#   Placeholders: {player}, {price}, {raw_price}, {amount}, {balance}, ...
+# Reload live with /sponge reload (permission: sponge.admin).
+#
+# Structure:
+#   categories:
+#     <category id>:
+#       icon: <Material>            icon shown in the main shop menu
+#       display-name: "<text>"      category name
+#       lore: ["<line>", ...]       lines shown under the category icon
+#       items:                      fills slots 0-44; more items go to page 2+
+#         - key: <id>               optional unique id for this item
+#           material: <Material>    item given to the buyer and shown in the menu
+#           amount: <1-64>          item count (default 1). Items that cannot stack,
+#                                   such as TNT minecarts, arrive as several stacks.
+#           price: <coins>          cost in coins, 1 or more (required)
+#           display-name: "<text>"  item name
+#           lore: ["<line>", ...]   item lore
+#           enchantments:           optional map of enchantment key -> level
+#             protection: 4
+#           potion-type: <name>     optional Bukkit PotionType, for example STRONG_SWIFTNESS
+#           commands:               optional console commands run instead of giving
+#             - "crate key give %playername% sponge 1"
+#                                   an item. %playername% becomes the buyer's
+#                                   exact username.
+
+categories:
+  # ----------------------------------------------------------
+  #  Armor: maxed diamond and netherite sets
+  # ----------------------------------------------------------
+  armor:
+    icon: DIAMOND_CHESTPLATE
+    display-name: "<white><bold>Armor</bold></white>"
+    lore:
+      - "<#555555>| <gray>Maxed diamond and netherite armor sets."
+    items:
+      - key: diamond-helmet
+        material: DIAMOND_HELMET
+        price: 15
+        display-name: "<gradient:#7CE7FF:#2F9DD6><bold>Max Diamond Helmet</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Protection IV, Unbreaking III, Mending"
+          - "<#555555>| <gray>Respiration III, Aqua Affinity"
+        enchantments:
+          protection: 4
+          unbreaking: 3
+          mending: 1
+          respiration: 3
+          aqua_affinity: 1
+      - key: diamond-chestplate
+        material: DIAMOND_CHESTPLATE
+        price: 25
+        display-name: "<gradient:#7CE7FF:#2F9DD6><bold>Max Diamond Chestplate</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Protection IV, Unbreaking III, Mending"
+        enchantments:
+          protection: 4
+          unbreaking: 3
+          mending: 1
+      - key: diamond-leggings
+        material: DIAMOND_LEGGINGS
+        price: 22
+        display-name: "<gradient:#7CE7FF:#2F9DD6><bold>Max Diamond Leggings</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Protection IV, Unbreaking III, Mending"
+          - "<#555555>| <gray>Swift Sneak III"
+        enchantments:
+          protection: 4
+          unbreaking: 3
+          mending: 1
+          swift_sneak: 3
+      - key: diamond-boots
+        material: DIAMOND_BOOTS
+        price: 15
+        display-name: "<gradient:#7CE7FF:#2F9DD6><bold>Max Diamond Boots</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Protection IV, Unbreaking III, Mending"
+          - "<#555555>| <gray>Feather Falling IV, Depth Strider III, Soul Speed III"
+        enchantments:
+          protection: 4
+          unbreaking: 3
+          mending: 1
+          feather_falling: 4
+          depth_strider: 3
+          soul_speed: 3
+      - key: netherite-helmet
+        material: NETHERITE_HELMET
+        price: 40
+        display-name: "<gradient:#C4B2CB:#6F5E78><bold>Max Netherite Helmet</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Protection IV, Unbreaking III, Mending"
+          - "<#555555>| <gray>Respiration III, Aqua Affinity"
+        enchantments:
+          protection: 4
+          unbreaking: 3
+          mending: 1
+          respiration: 3
+          aqua_affinity: 1
+      - key: netherite-chestplate
+        material: NETHERITE_CHESTPLATE
+        price: 60
+        display-name: "<gradient:#C4B2CB:#6F5E78><bold>Max Netherite Chestplate</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Protection IV, Unbreaking III, Mending"
+        enchantments:
+          protection: 4
+          unbreaking: 3
+          mending: 1
+      - key: netherite-leggings
+        material: NETHERITE_LEGGINGS
+        price: 55
+        display-name: "<gradient:#C4B2CB:#6F5E78><bold>Max Netherite Leggings</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Protection IV, Unbreaking III, Mending"
+          - "<#555555>| <gray>Swift Sneak III"
+        enchantments:
+          protection: 4
+          unbreaking: 3
+          mending: 1
+          swift_sneak: 3
+      - key: netherite-boots
+        material: NETHERITE_BOOTS
+        price: 40
+        display-name: "<gradient:#C4B2CB:#6F5E78><bold>Max Netherite Boots</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Protection IV, Unbreaking III, Mending"
+          - "<#555555>| <gray>Feather Falling IV, Depth Strider III, Soul Speed III"
+        enchantments:
+          protection: 4
+          unbreaking: 3
+          mending: 1
+          feather_falling: 4
+          depth_strider: 3
+          soul_speed: 3
+
+  # ----------------------------------------------------------
+  #  Tools & Weapons: maxed diamond and netherite gear and bows
+  # ----------------------------------------------------------
+  tools:
+    icon: NETHERITE_SWORD
+    display-name: "<white><bold>Tools & Weapons</bold></white>"
+    lore:
+      - "<#555555>| <gray>Maxed tools, weapons and special bows."
+    items:
+      - key: diamond-sword
+        material: DIAMOND_SWORD
+        price: 20
+        display-name: "<gradient:#7CE7FF:#2F9DD6><bold>Max Diamond Sword</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Sharpness V, Unbreaking III, Mending"
+          - "<#555555>| <gray>Looting III, Sweeping Edge III, Fire Aspect II"
+        enchantments:
+          sharpness: 5
+          unbreaking: 3
+          mending: 1
+          looting: 3
+          sweeping_edge: 3
+          fire_aspect: 2
+      - key: diamond-axe
+        material: DIAMOND_AXE
+        price: 20
+        display-name: "<gradient:#7CE7FF:#2F9DD6><bold>Max Diamond Axe</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Sharpness V, Efficiency V, Unbreaking III, Mending"
+        enchantments:
+          sharpness: 5
+          efficiency: 5
+          unbreaking: 3
+          mending: 1
+      - key: diamond-pickaxe
+        material: DIAMOND_PICKAXE
+        price: 18
+        display-name: "<gradient:#7CE7FF:#2F9DD6><bold>Max Diamond Pickaxe</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Efficiency V, Unbreaking III, Mending, Fortune III"
+        enchantments:
+          efficiency: 5
+          unbreaking: 3
+          mending: 1
+          fortune: 3
+      - key: diamond-shovel
+        material: DIAMOND_SHOVEL
+        price: 12
+        display-name: "<gradient:#7CE7FF:#2F9DD6><bold>Max Diamond Shovel</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Efficiency V, Unbreaking III, Mending, Silk Touch"
+        enchantments:
+          efficiency: 5
+          unbreaking: 3
+          mending: 1
+          silk_touch: 1
+      - key: netherite-sword
+        material: NETHERITE_SWORD
+        price: 50
+        display-name: "<gradient:#C4B2CB:#6F5E78><bold>Max Netherite Sword</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Sharpness V, Unbreaking III, Mending"
+          - "<#555555>| <gray>Looting III, Sweeping Edge III, Fire Aspect II"
+        enchantments:
+          sharpness: 5
+          unbreaking: 3
+          mending: 1
+          looting: 3
+          sweeping_edge: 3
+          fire_aspect: 2
+      - key: netherite-axe
+        material: NETHERITE_AXE
+        price: 50
+        display-name: "<gradient:#C4B2CB:#6F5E78><bold>Max Netherite Axe</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Sharpness V, Efficiency V, Unbreaking III, Mending"
+        enchantments:
+          sharpness: 5
+          efficiency: 5
+          unbreaking: 3
+          mending: 1
+      - key: netherite-pickaxe
+        material: NETHERITE_PICKAXE
+        price: 45
+        display-name: "<gradient:#C4B2CB:#6F5E78><bold>Max Netherite Pickaxe</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Efficiency V, Unbreaking III, Mending, Fortune III"
+        enchantments:
+          efficiency: 5
+          unbreaking: 3
+          mending: 1
+          fortune: 3
+      - key: netherite-shovel
+        material: NETHERITE_SHOVEL
+        price: 30
+        display-name: "<gradient:#C4B2CB:#6F5E78><bold>Max Netherite Shovel</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Efficiency V, Unbreaking III, Mending, Silk Touch"
+        enchantments:
+          efficiency: 5
+          unbreaking: 3
+          mending: 1
+          silk_touch: 1
+      - key: infinity-flame-bow
+        material: BOW
+        price: 25
+        display-name: "<gradient:#FFC46B:#FF7A3D><bold>Infinity Flame Bow</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Power V, Unbreaking III, Flame I, Infinity I"
+          - "<#555555>| <gray>Infinite flaming arrows. No Punch or Mending."
+        enchantments:
+          power: 5
+          unbreaking: 3
+          flame: 1
+          infinity: 1
+      - key: punch-bow
+        material: BOW
+        price: 25
+        display-name: "<gradient:#FFC46B:#FF7A3D><bold>Punch Bow</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Power V, Unbreaking III, Mending, Punch II"
+          - "<#555555>| <gray>Knocks targets back. No Flame or Infinity."
+        enchantments:
+          power: 5
+          unbreaking: 3
+          mending: 1
+          punch: 2
+
+  # ----------------------------------------------------------
+  #  Misc: utility items, blocks and special items
+  # ----------------------------------------------------------
+  misc:
+    icon: WIND_CHARGE
+    display-name: "<white><bold>Misc</bold></white>"
+    lore:
+      - "<#555555>| <gray>Useful items, blocks and special gear."
+    items:
+      - key: wind-charges
+        material: WIND_CHARGE
+        amount: 16
+        price: 3
+        display-name: "<white><bold>Wind Charges</bold></white>"
+        lore:
+          - "<#555555>| <gray>A bundle of 16 wind charges."
+      - key: breeze-rods
+        material: BREEZE_ROD
+        amount: 8
+        price: 4
+        display-name: "<white><bold>Breeze Rods</bold></white>"
+        lore:
+          - "<#555555>| <gray>A bundle of 8 breeze rods."
+      - key: water-bucket
+        material: WATER_BUCKET
+        price: 2
+        display-name: "<white><bold>Water Bucket</bold></white>"
+        lore:
+          - "<#555555>| <gray>A bucket full of water."
+      - key: lava-bucket
+        material: LAVA_BUCKET
+        price: 3
+        display-name: "<white><bold>Lava Bucket</bold></white>"
+        lore:
+          - "<#555555>| <gray>A bucket full of lava."
+      - key: empty-buckets
+        material: BUCKET
+        amount: 4
+        price: 2
+        display-name: "<white><bold>Empty Buckets</bold></white>"
+        lore:
+          - "<#555555>| <gray>A stack of 4 empty buckets."
+      - key: oak-logs
+        material: OAK_LOG
+        amount: 64
+        price: 2
+        display-name: "<white><bold>Oak Logs</bold></white>"
+        lore:
+          - "<#555555>| <gray>A full stack of 64 oak logs."
+      - key: cobwebs
+        material: COBWEB
+        amount: 16
+        price: 4
+        display-name: "<white><bold>Cobwebs</bold></white>"
+        lore:
+          - "<#555555>| <gray>A bundle of 16 cobwebs."
+      - key: fishing-rod
+        material: FISHING_ROD
+        price: 5
+        display-name: "<white><bold>Fishing Rod</bold></white>"
+        lore:
+          - "<#555555>| <gray>Unbreaking III, Mending"
+        enchantments:
+          unbreaking: 3
+          mending: 1
+      - key: rails
+        material: RAIL
+        amount: 32
+        price: 3
+        display-name: "<white><bold>Rails</bold></white>"
+        lore:
+          - "<#555555>| <gray>A bundle of 32 rails."
+      - key: tnt-minecarts
+        material: TNT_MINECART
+        amount: 4
+        price: 8
+        display-name: "<white><bold>TNT Minecarts</bold></white>"
+        lore:
+          - "<#555555>| <gray>A set of 4 TNT minecarts."
+      - key: force-field
+        material: CONDUIT
+        price: 15
+        display-name: "&eForce Field"
+        lore:
+          - "&8| &7Protects an area around where it is placed."
+      - key: totem-of-undying
+        material: TOTEM_OF_UNDYING
+        price: 12
+        display-name: "<white><bold>Totem of Undying</bold></white>"
+        lore:
+          - "<#555555>| <gray>Saves you from one death."
+
+  # ----------------------------------------------------------
+  #  Potions: drinkable potions first, then splash potions
+  # ----------------------------------------------------------
+  potions:
+    icon: BREWING_STAND
+    display-name: "<white><bold>Potions</bold></white>"
+    lore:
+      - "<#555555>| <gray>Drinkable and splash potions."
+    items:
+      # Drinkable potions
+      - key: speed-ii
+        material: POTION
+        price: 3
+        potion-type: STRONG_SWIFTNESS
+        display-name: "<gradient:#FF9CE8:#B26BFF><bold>Speed II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Drinkable. Speed II for 1:30."
+      - key: strength-ii
+        material: POTION
+        price: 6
+        potion-type: STRONG_STRENGTH
+        display-name: "<gradient:#FF9CE8:#B26BFF><bold>Strength II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Drinkable. Strength II for 1:30."
+      - key: fire-resistance
+        material: POTION
+        price: 4
+        potion-type: LONG_FIRE_RESISTANCE
+        display-name: "<gradient:#FF9CE8:#B26BFF><bold>Fire Resistance Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Drinkable. Fire Resistance for 8:00."
+      - key: regeneration-ii
+        material: POTION
+        price: 6
+        potion-type: STRONG_REGENERATION
+        display-name: "<gradient:#FF9CE8:#B26BFF><bold>Regeneration II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Drinkable. Regeneration II for 0:22."
+      - key: healing-ii
+        material: POTION
+        price: 4
+        potion-type: STRONG_HEALING
+        display-name: "<gradient:#FF9CE8:#B26BFF><bold>Healing II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Drinkable. Instant Health II."
+      - key: slow-falling
+        material: POTION
+        price: 4
+        potion-type: LONG_SLOW_FALLING
+        display-name: "<gradient:#FF9CE8:#B26BFF><bold>Slow Falling Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Drinkable. Slow Falling for 4:00."
+      - key: night-vision
+        material: POTION
+        price: 4
+        potion-type: LONG_NIGHT_VISION
+        display-name: "<gradient:#FF9CE8:#B26BFF><bold>Night Vision Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Drinkable. Night Vision for 8:00."
+      - key: water-breathing
+        material: POTION
+        price: 4
+        potion-type: LONG_WATER_BREATHING
+        display-name: "<gradient:#FF9CE8:#B26BFF><bold>Water Breathing Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Drinkable. Water Breathing for 8:00."
+      - key: invisibility
+        material: POTION
+        price: 5
+        potion-type: LONG_INVISIBILITY
+        display-name: "<gradient:#FF9CE8:#B26BFF><bold>Invisibility Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Drinkable. Invisibility for 8:00."
+      - key: turtle-master-ii
+        material: POTION
+        price: 6
+        potion-type: STRONG_TURTLE_MASTER
+        display-name: "<gradient:#FF9CE8:#B26BFF><bold>Turtle Master II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Drinkable. Turtle Master II for 0:20."
+      # Splash (throwable) potions
+      - key: splash-speed-ii
+        material: SPLASH_POTION
+        price: 4
+        potion-type: STRONG_SWIFTNESS
+        display-name: "<gradient:#FFD37C:#FF9C4A><bold>Splash Speed II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Throwable. Speed II for 1:30."
+      - key: splash-strength-ii
+        material: SPLASH_POTION
+        price: 8
+        potion-type: STRONG_STRENGTH
+        display-name: "<gradient:#FFD37C:#FF9C4A><bold>Splash Strength II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Throwable. Strength II for 1:30."
+      - key: splash-healing-ii
+        material: SPLASH_POTION
+        price: 5
+        potion-type: STRONG_HEALING
+        display-name: "<gradient:#FFD37C:#FF9C4A><bold>Splash Healing II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Throwable. Instant Health II."
+      - key: splash-regeneration-ii
+        material: SPLASH_POTION
+        price: 8
+        potion-type: STRONG_REGENERATION
+        display-name: "<gradient:#FFD37C:#FF9C4A><bold>Splash Regeneration II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Throwable. Regeneration II for 0:22."
+      - key: splash-fire-resistance
+        material: SPLASH_POTION
+        price: 5
+        potion-type: LONG_FIRE_RESISTANCE
+        display-name: "<gradient:#FFD37C:#FF9C4A><bold>Splash Fire Resistance Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Throwable. Fire Resistance for 8:00."
+      - key: splash-slow-falling
+        material: SPLASH_POTION
+        price: 5
+        potion-type: LONG_SLOW_FALLING
+        display-name: "<gradient:#FFD37C:#FF9C4A><bold>Splash Slow Falling Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Throwable. Slow Falling for 4:00."
+      - key: splash-weakness
+        material: SPLASH_POTION
+        price: 4
+        potion-type: LONG_WEAKNESS
+        display-name: "<gradient:#FFD37C:#FF9C4A><bold>Splash Weakness Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Throwable. Weakness for 4:00."
+      - key: splash-slowness-iv
+        material: SPLASH_POTION
+        price: 6
+        potion-type: STRONG_SLOWNESS
+        display-name: "<gradient:#FFD37C:#FF9C4A><bold>Splash Slowness IV Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Throwable. Slowness IV for 0:20."
+      - key: splash-poison-ii
+        material: SPLASH_POTION
+        price: 6
+        potion-type: STRONG_POISON
+        display-name: "<gradient:#FFD37C:#FF9C4A><bold>Splash Poison II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Throwable. Poison II for 0:21."
+      - key: splash-harming-ii
+        material: SPLASH_POTION
+        price: 7
+        potion-type: STRONG_HARMING
+        display-name: "<gradient:#FFD37C:#FF9C4A><bold>Splash Harming II Potion</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Throwable. Instant Damage II."
+
+  # ----------------------------------------------------------
+  #  Enchanted Books: sorted by gear type
+  #    1. Armor books
+  #    2. Sword and melee books
+  #    3. Bow and crossbow books
+  #    4. Mace and trident books
+  #    5. Tool and universal books
+  # ----------------------------------------------------------
+  books:
+    icon: ENCHANTED_BOOK
+    display-name: "<white><bold>Enchanted Books</bold></white>"
+    lore:
+      - "<#555555>| <gray>Max level books sorted by gear type."
+    items:
+      # 1. Armor books
+      - key: protection-iv
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#D8A6FF><bold>Protection IV</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          protection: 4
+      - key: blast-protection-iv
+        material: ENCHANTED_BOOK
+        price: 6
+        display-name: "<#D8A6FF><bold>Blast Protection IV</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          blast_protection: 4
+      - key: projectile-protection-iv
+        material: ENCHANTED_BOOK
+        price: 6
+        display-name: "<#D8A6FF><bold>Projectile Protection IV</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          projectile_protection: 4
+      - key: fire-protection-iv
+        material: ENCHANTED_BOOK
+        price: 6
+        display-name: "<#D8A6FF><bold>Fire Protection IV</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          fire_protection: 4
+      - key: feather-falling-iv
+        material: ENCHANTED_BOOK
+        price: 7
+        display-name: "<#D8A6FF><bold>Feather Falling IV</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          feather_falling: 4
+      - key: respiration-iii
+        material: ENCHANTED_BOOK
+        price: 6
+        display-name: "<#D8A6FF><bold>Respiration III</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          respiration: 3
+      - key: aqua-affinity
+        material: ENCHANTED_BOOK
+        price: 5
+        display-name: "<#D8A6FF><bold>Aqua Affinity</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          aqua_affinity: 1
+      - key: depth-strider-iii
+        material: ENCHANTED_BOOK
+        price: 7
+        display-name: "<#D8A6FF><bold>Depth Strider III</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          depth_strider: 3
+      - key: frost-walker-ii
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#D8A6FF><bold>Frost Walker II</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          frost_walker: 2
+      - key: soul-speed-iii
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#D8A6FF><bold>Soul Speed III</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          soul_speed: 3
+      - key: swift-sneak-iii
+        material: ENCHANTED_BOOK
+        price: 15
+        display-name: "<#D8A6FF><bold>Swift Sneak III</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          swift_sneak: 3
+      - key: thorns-iii
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#D8A6FF><bold>Thorns III</bold>"
+        lore:
+          - "<#555555>| <gray>Armor enchanted book"
+        enchantments:
+          thorns: 3
+      # 2. Sword and melee books
+      - key: sharpness-v
+        material: ENCHANTED_BOOK
+        price: 12
+        display-name: "<#FF9C9C><bold>Sharpness V</bold>"
+        lore:
+          - "<#555555>| <gray>Sword and melee enchanted book"
+        enchantments:
+          sharpness: 5
+      - key: smite-v
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#FF9C9C><bold>Smite V</bold>"
+        lore:
+          - "<#555555>| <gray>Sword and melee enchanted book"
+        enchantments:
+          smite: 5
+      - key: bane-of-arthropods-v
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#FF9C9C><bold>Bane of Arthropods V</bold>"
+        lore:
+          - "<#555555>| <gray>Sword and melee enchanted book"
+        enchantments:
+          bane_of_arthropods: 5
+      - key: fire-aspect-ii
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#FF9C9C><bold>Fire Aspect II</bold>"
+        lore:
+          - "<#555555>| <gray>Sword and melee enchanted book"
+        enchantments:
+          fire_aspect: 2
+      - key: knockback-ii
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#FF9C9C><bold>Knockback II</bold>"
+        lore:
+          - "<#555555>| <gray>Sword and melee enchanted book"
+        enchantments:
+          knockback: 2
+      - key: looting-iii
+        material: ENCHANTED_BOOK
+        price: 12
+        display-name: "<#FF9C9C><bold>Looting III</bold>"
+        lore:
+          - "<#555555>| <gray>Sword and melee enchanted book"
+        enchantments:
+          looting: 3
+      - key: sweeping-edge-iii
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#FF9C9C><bold>Sweeping Edge III</bold>"
+        lore:
+          - "<#555555>| <gray>Sword and melee enchanted book"
+        enchantments:
+          sweeping_edge: 3
+      # 3. Bow and crossbow books
+      - key: power-v
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#9CD8FF><bold>Power V</bold>"
+        lore:
+          - "<#555555>| <gray>Bow and crossbow enchanted book"
+        enchantments:
+          power: 5
+      - key: punch-ii
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#9CD8FF><bold>Punch II</bold>"
+        lore:
+          - "<#555555>| <gray>Bow and crossbow enchanted book"
+        enchantments:
+          punch: 2
+      - key: flame
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#9CD8FF><bold>Flame</bold>"
+        lore:
+          - "<#555555>| <gray>Bow and crossbow enchanted book"
+        enchantments:
+          flame: 1
+      - key: infinity
+        material: ENCHANTED_BOOK
+        price: 12
+        display-name: "<#9CD8FF><bold>Infinity</bold>"
+        lore:
+          - "<#555555>| <gray>Bow and crossbow enchanted book"
+        enchantments:
+          infinity: 1
+      - key: quick-charge-iii
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#9CD8FF><bold>Quick Charge III</bold>"
+        lore:
+          - "<#555555>| <gray>Bow and crossbow enchanted book"
+        enchantments:
+          quick_charge: 3
+      - key: multishot
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#9CD8FF><bold>Multishot</bold>"
+        lore:
+          - "<#555555>| <gray>Bow and crossbow enchanted book"
+        enchantments:
+          multishot: 1
+      - key: piercing-iv
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#9CD8FF><bold>Piercing IV</bold>"
+        lore:
+          - "<#555555>| <gray>Bow and crossbow enchanted book"
+        enchantments:
+          piercing: 4
+      # 4. Mace and trident books
+      - key: density-v
+        material: ENCHANTED_BOOK
+        price: 15
+        display-name: "<#FFD08A><bold>Density V</bold>"
+        lore:
+          - "<#555555>| <gray>Mace and trident enchanted book"
+        enchantments:
+          density: 5
+      - key: breach-iv
+        material: ENCHANTED_BOOK
+        price: 15
+        display-name: "<#FFD08A><bold>Breach IV</bold>"
+        lore:
+          - "<#555555>| <gray>Mace and trident enchanted book"
+        enchantments:
+          breach: 4
+      - key: wind-burst-iii
+        material: ENCHANTED_BOOK
+        price: 15
+        display-name: "<#FFD08A><bold>Wind Burst III</bold>"
+        lore:
+          - "<#555555>| <gray>Mace and trident enchanted book"
+        enchantments:
+          wind_burst: 3
+      - key: loyalty-iii
+        material: ENCHANTED_BOOK
+        price: 8
+        display-name: "<#FFD08A><bold>Loyalty III</bold>"
+        lore:
+          - "<#555555>| <gray>Mace and trident enchanted book"
+        enchantments:
+          loyalty: 3
+      - key: impaling-v
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#FFD08A><bold>Impaling V</bold>"
+        lore:
+          - "<#555555>| <gray>Mace and trident enchanted book"
+        enchantments:
+          impaling: 5
+      - key: riptide-iii
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#FFD08A><bold>Riptide III</bold>"
+        lore:
+          - "<#555555>| <gray>Mace and trident enchanted book"
+        enchantments:
+          riptide: 3
+      - key: channeling
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#FFD08A><bold>Channeling</bold>"
+        lore:
+          - "<#555555>| <gray>Mace and trident enchanted book"
+        enchantments:
+          channeling: 1
+      # 5. Tool and universal books
+      - key: efficiency-v
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#9CFFB4><bold>Efficiency V</bold>"
+        lore:
+          - "<#555555>| <gray>Tool and universal enchanted book"
+        enchantments:
+          efficiency: 5
+      - key: fortune-iii
+        material: ENCHANTED_BOOK
+        price: 12
+        display-name: "<#9CFFB4><bold>Fortune III</bold>"
+        lore:
+          - "<#555555>| <gray>Tool and universal enchanted book"
+        enchantments:
+          fortune: 3
+      - key: silk-touch
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#9CFFB4><bold>Silk Touch</bold>"
+        lore:
+          - "<#555555>| <gray>Tool and universal enchanted book"
+        enchantments:
+          silk_touch: 1
+      - key: unbreaking-iii
+        material: ENCHANTED_BOOK
+        price: 10
+        display-name: "<#9CFFB4><bold>Unbreaking III</bold>"
+        lore:
+          - "<#555555>| <gray>Tool and universal enchanted book"
+        enchantments:
+          unbreaking: 3
+      - key: mending
+        material: ENCHANTED_BOOK
+        price: 15
+        display-name: "<#9CFFB4><bold>Mending</bold>"
+        lore:
+          - "<#555555>| <gray>Tool and universal enchanted book"
+        enchantments:
+          mending: 1
+
+  # ----------------------------------------------------------
+  #  Crate Keys: command purchases (no item icon is given)
+  # ----------------------------------------------------------
+  keys:
+    icon: TRIPWIRE_HOOK
+    display-name: "<white><bold>Crate Keys</bold></white>"
+    lore:
+      - "<#555555>| <gray>Keys for Sponge crates, delivered by command."
+    items:
+      - key: sponge-key
+        material: TRIPWIRE_HOOK
+        price: 15
+        display-name: "<gradient:#FFE090:#FFC326><bold>Sponge Key</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Opens a Sponge Crate."
+          - "<#555555>| <gray>Delivered to you by command."
+        commands:
+          - "crate key give %playername% sponge 1"
+      - key: sponget2-key
+        material: TRIPWIRE_HOOK
+        price: 45
+        display-name: "<gradient:#FFE090:#FFC326><bold>SpongeT2 Key</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Opens a SpongeT2 Crate."
+          - "<#555555>| <gray>Delivered to you by command."
+        commands:
+          - "crate key give %playername% sponget2 1"
+      - key: kill-key
+        material: TRIPWIRE_HOOK
+        price: 10
+        display-name: "<gradient:#FFE090:#FFC326><bold>Kill Key</bold></gradient>"
+        lore:
+          - "<#555555>| <gray>Opens a Kill Crate."
+          - "<#555555>| <gray>Delivered to you by command."
+        commands:
+          - "crate key give %playername% kill 1"

@@ -44,11 +44,19 @@ invalid-amount: "<red><input> is not a valid amount. Enter a number from <min> t
 not-enough-coins: "<red>You do not have enough coins. You have <balance> <unit>.</red>"
 cannot-pay-self: "<red>You cannot pay yourself.</red>"
 reload-success: "<green>SpongeKits configuration reloaded.</green>"
-reload-failed: "<red>Could not reload the configuration. Check the server console for details.</red>"
+reload-failed: "<red>Could not reload config.yml or shop.yml. Check the server console for details.</red>"
 unknown-subcommand: "<red>Unknown subcommand. Use <white>/sponge</white> for help.</red>"
 usage: "<red>Usage: <white>{usage}</white></red>"
 limit-reached: "<red>That would push <white>{player}</white>'s balance above the maximum of <white>{max}</white> coins.</red>"
 pay-failed: "<red>Your payment could not be completed. Please try again.</red>"
+
+# Shop chat messages (/sponge shop).
+# Placeholders: {player}, {item}, {amount}, {price}, {raw_price}, {price_unit},
+#               {balance}, {raw_balance}, {balance_unit}, {unit}, {unit_title}.
+shop-purchased: "<#FFE090>You bought <white>{item}</white> <gray>x{amount}</gray> for <#FFE090>{price} {price_unit}. <dark_gray>|</dark_gray> <gray>Balance: <#FFE090>{balance} {balance_unit}"
+shop-not-enough-coins: "<red>You do not have enough coins for <white>{item}</white>. <gray>Price: <#FFE090>{price} {price_unit} <dark_gray>|</dark_gray> <gray>Your balance: <#FFE090>{balance} {balance_unit}"
+shop-inventory-full-dropped: "<#FFE090>You bought <white>{item}</white> <gray>x{amount}</gray> for <#FFE090>{price} {price_unit}. <yellow>Your inventory is full, so the items were dropped at your feet. Only you can pick them up for 10 seconds.</yellow>"
+shop-purchase-failed: "<red>Your purchase could not be completed. Please try again.</red>"
 
 # Command usage strings. They are inserted into the "usage" message and the help page.
 usage-text:
@@ -56,6 +64,7 @@ usage-text:
   bal: "/sponge bal [player]"
   pay: "/sponge pay <player> <amount>"
   baltop: "/sponge baltop"
+  shop: "/sponge shop"
   give: "/sponge give <player> <amount>"
   set: "/sponge set <player> <amount>"
   reload: "/sponge reload"
@@ -77,6 +86,9 @@ help:
   baltop:
     usage: "/sponge baltop"
     description: "Open the richest players menu."
+  shop:
+    usage: "/sponge shop"
+    description: "Open the Sponge shop."
   give:
     usage: "/sponge give <player> <amount>"
     description: "Give coins to a player."
@@ -85,7 +97,7 @@ help:
     description: "Set a player's balance."
   reload:
     usage: "/sponge reload"
-    description: "Reload config.yml."
+    description: "Reload config.yml and shop.yml."
 
 # ------------------------------------------------------------
 # Economy messages
@@ -259,3 +271,54 @@ baltop-gui:
     rank-summary: "<gray>Showing ranks <white>{first_rank}</white> to <white>{last_rank}</white>.</gray>"
     # Inserted into {rank_summary} on an empty page.
     empty-rank-summary: "<gray>No ranked players yet.</gray>"
+
+# ------------------------------------------------------------
+# Shop GUI (/sponge shop)
+# ------------------------------------------------------------
+# Categories, items, prices, enchantments, potion types and commands
+# are stored in shop.yml. Every shop message is in the "shop-..."
+# keys above.
+shop-gui:
+  # Main shop menu title. Placeholders: {player}, {page}, {max_page}
+  main-title: "<gradient:#FFE090:#FFC326><bold>Sponge Shop</bold></gradient>"
+  # Category page title. Placeholders: {player}, {category}, {page}, {max_page}
+  category-title: "<gradient:#FFE090:#FFC326><bold>Sponge Shop</bold></gradient> <dark_gray>»</dark_gray> {category} <dark_gray>({page}/{max_page})</dark_gray>"
+  # Extra lore lines added under each category icon in the main menu.
+  # Placeholders: {category}, {items}, {raw_items}, {player}
+  category-extra-lore:
+    - ""
+    - "<green>Click to open.</green>"
+  # Extra lore lines added under each shop item, after the lore from shop.yml.
+  # Placeholders: {item}, {amount}, {price}, {raw_price}, {price_unit},
+  #               {player}, {balance}, {raw_balance}, {balance_unit}
+  item:
+    price-lore: "<#555555>| <gray>Price: <#FFE090>{price} {price_unit} <dark_gray>({raw_price})</dark_gray>"
+    buy-lore: "<green>Click to buy.</green>"
+    not-enough-lore: "<red>You do not have enough coins.</red>"
+  # Balance indicator shown in the bottom bar of every shop menu.
+  # Placeholders: {player}, {balance}, {raw_balance}, {unit}, {unit_title}, {balance_unit}
+  balance-item:
+    name: "<bold><gradient:#FFE090:#FFC326>Your Balance</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Coins: <#FFE090>{balance} {balance_unit} <dark_gray>({raw_balance})</dark_gray>"
+  # Page arrows. Placeholders: {page} (target page), {current_page}, {max_page}, {player}
+  previous-page:
+    name: "<bold><gradient:#FFE090:#FFC326>Previous Page</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Open page <white>{page}</white> of <white>{max_page}</white>."
+      - ""
+      - "<green>Click to open.</green>"
+  next-page:
+    name: "<bold><gradient:#FFE090:#FFC326>Next Page</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Open page <white>{page}</white> of <white>{max_page}</white>."
+      - ""
+      - "<green>Click to open.</green>"
+  # Back to categories button in a category page.
+  # Placeholders: {player}, {category}, {page}, {max_page}
+  back-button:
+    name: "<bold><gradient:#FFE090:#FFC326>Back to Categories</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Return to the shop categories."
+      - ""
+      - "<green>Click to go back.</green>"

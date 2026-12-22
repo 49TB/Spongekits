@@ -2,8 +2,8 @@
 
 A standalone virtual and physical coin economy plugin for **Paper 1.21.11** (Java 21). SpongeKits
 needs no Vault and no other economy plugin: player balances are stored in a flat YAML file, coins
-can be withdrawn as tagged items and deposited back, and every player kill in PvP pays the killer
-**+1 coin**.
+can be withdrawn as tagged items and deposited back, players can spend coins in a configurable
+shop, and every player kill in PvP pays the killer **+1 coin**.
 
 ## Features
 
@@ -24,6 +24,11 @@ can be withdrawn as tagged items and deposited back, and every player kill in Pv
   all work. Run `/sponge reload` to apply edits without restarting the server.
 - **Animated leaderboard** (`/sponge baltop`): a paginated chest menu with the richest players on
   player heads, filled in with a short pop-in animation, page arrows and sound effects.
+- **Configurable shop** (`/sponge shop`): a paginated chest menu with six categories (armor,
+  tools and weapons, misc, potions, enchanted books and crate keys) loaded from `shop.yml`.
+  Players can sort their own inventory while the shop is open. Items that do not fit are dropped
+  at the player's feet and locked to the buyer for 10 seconds. A live balance item sits in the
+  bottom bar of every shop menu.
 - **Physical coins**: withdrawn coins are `GOLD_NUGGET` items with a custom name, lore and a hidden
   persistent data tag. Only items carrying that exact tag count as coins.
 - **Anti-dupe protections**: the GUI cancels every click and drag, transactions are atomic, and
@@ -55,9 +60,10 @@ can be withdrawn as tagged items and deposited back, and every player kill in Pv
 | `/sponge bal <player>` | Shows another player's balance (online or previously joined offline players). | `sponge.use` |
 | `/sponge pay <player> <amount>` | Sends virtual coins to another player. | `sponge.use` |
 | `/sponge baltop` | Opens the animated leaderboard menu. | `sponge.use` |
+| `/sponge shop` | Opens the Sponge shop menu. | `sponge.use` |
 | `/sponge give <player> <amount>` | Adds coins to a player's balance (admin helper). | `sponge.admin` |
 | `/sponge set <player> <amount>` | Sets a player's balance exactly (admin helper). `0` is allowed. | `sponge.admin` |
-| `/sponge reload` | Reloads `config.yml` live without a restart. | `sponge.admin` |
+| `/sponge reload` | Reloads `config.yml` and `shop.yml` live without a restart. | `sponge.admin` |
 
 Amount arguments accept plain numbers (`1000`), comma numbers (`1,000`), and case-insensitive
 suffixes: `k` = thousand, `m` = million, `b` = billion, `t` = trillion (`10k`, `1.5m`, `2b`,
@@ -71,7 +77,7 @@ Tab completion suggests subcommands, known player names and amount examples (`10
 
 | Permission | Default | Description |
 | --- | --- | --- |
-| `sponge.use` | Everyone | Use `/sponge bank`, `/sponge bal`, `/sponge pay` and `/sponge baltop`. |
+| `sponge.use` | Everyone | Use `/sponge bank`, `/sponge bal`, `/sponge pay`, `/sponge baltop` and `/sponge shop`. |
 | `sponge.admin` | Operators | Use `/sponge give`, `/sponge set` and `/sponge reload`. Includes `sponge.use`. |
 
 ## Bank GUI
@@ -157,12 +163,52 @@ Every coin also carries a hidden persistent data tag, `spongekits:sponge_coin = 
 decides whether an item is a valid coin.** A gold nugget with a copied name and lore (for example
 from `/give` or another tool) has no tag and is rejected by the bank.
 
+## Shop GUI
+
+Run `/sponge shop` to open the 4-row main category menu. Six categories sit in a centered grid
+with a balance item in the bottom bar: **Armor**, **Tools & Weapons**, **Misc**, **Potions**,
+**Enchanted Books** and **Crate Keys**. If you add more than six categories to `shop.yml`, the
+main menu shows previous and next page arrows.
+
+Each category opens a 6-row (54-slot) menu:
+
+```
+Row 1-5: [Item 1] [Item 2] ... [Item 45]
+Row 6:   [Prev] [ ] [ ] [Back] [Balance] [ ] [ ] [ ] [Next]
+```
+
+- **Slots 0-44:** shop offers for the current page. Extra offers go onto more pages.
+- **Slot 45 (Previous Page):** shown when `page > 1`.
+- **Slot 48 (Back to Categories):** returns to the main category menu.
+- **Slot 49 (Your Balance):** sunflower showing your current coins. It updates after every
+  purchase and on a short timer.
+- **Slot 53 (Next Page):** shown when more offers are on the next page.
+- **Buying:** left-click or right-click an offer. The plugin checks your balance, takes the coins
+  in one atomic step and gives you the item with its configured name, lore, enchantments or potion
+  type. Crate key offers run their console command as the console sender with `%playername%`
+  replaced by your exact username, and do not give the display icon.
+- **Full inventory:** if the bought items do not fit, the leftovers are dropped at your feet.
+  Each dropped item is locked to you for **10 seconds**; after that, anyone can pick it up.
+- **Player inventory sorting:** while the shop is open, you can click, swap and drag items inside
+  your own bottom inventory. Shift-clicks, collect-to-cursor and any drag or click that touches the
+  top shop menu are blocked, so your items can never enter shop slots and shop icons can never be
+  taken out.
+- **Default contents:** maxed diamond and netherite armor and tools, Infinity Flame and Punch
+  bows, misc utility items (including the Force Field conduit), 10 drinkable and 10 splash
+  potions, all max-level enchanted books sorted by gear type (armor, sword and melee, bow and
+  crossbow, mace and trident, tool and universal), and three crate keys.
+
 ## Anti-Dupe and Protections
 
 - **Click protection:** while a bank menu is open, every `InventoryClickEvent` and
   `InventoryDragEvent` is cancelled, including top-inventory clicks, shift-clicks, number-key
   swaps, double-clicks, drop keys, drags and any click in the player's own inventory. Only a normal
   left or right click on a button runs its action; the menu never lets items move in or out.
+- **Shop protection:** while a shop menu is open, every click and drag in the top shop menu is
+  cancelled. Shift-clicks and collect-to-cursor in the player's own inventory are cancelled too,
+  and a drag that touches the shop is cancelled as a whole. Normal clicks, hotbar swaps and drags
+  inside the player's own bottom inventory are allowed for sorting. Dropped shop leftovers carry
+  a hidden owner tag and expiration tag; for 10 seconds only the buyer can pick them up.
 - **Isolated menus:** each menu is a private inventory owned by a dedicated `InventoryHolder`, so
   no other container or player can reach it.
 - **Atomic transactions:** withdraw checks the balance and the exact free space before deducting
@@ -190,6 +236,9 @@ user-facing text and number setting:
   status texts and action bar messages.
 - **Baltop GUI:** title, player head name and lore, previous/next page buttons, page info item and
   summary lines, and the fallback name for accounts without a known player name.
+- **Shop GUI and messages:** `shop-gui` titles, category extra lore, item price and action lore,
+  balance item, page arrows and back button; top-level `shop-purchased`, `shop-not-enough-coins`,
+  `shop-inventory-full-dropped` and `shop-purchase-failed` messages.
 - **Number format:** `number-format.mode` (`SHORT` or `COMMAS`), `number-format.short-decimals`
   (0-4, trailing zeros are always removed), `number-format.balance-mode` and
   `number-format.baltop-mode` (each `DEFAULT`, `SHORT` or `COMMAS`).
@@ -200,10 +249,18 @@ Placeholders use braces, for example `{player}`, `{amount}`, `{balance}`, `{raw_
 `{raw_balance}`, `{unit}`, `{unit_title}`, `{status}`, `{rank}`, `{page}` and `{max_page}`.
 `{raw_*}` values are exact numbers with commas, independent of the display mode.
 
-Edit the file, then run `/sponge reload` in game or from the console (requires `sponge.admin`).
-Changes apply immediately to messages, new items, open bank menus and open leaderboard menus.
-If the new file has a YAML error, the reload fails with a clear message and the previous settings
-stay active; the error is written to the server console.
+Shop categories, items, prices, display names, lore, enchantments, potion types and console
+commands live in `plugins/SpongeKits/shop.yml`, a second commented file created on first start.
+Each category has an icon, display name, lore and a list of items; each item has a material,
+optional amount, price, display name, lore, optional enchantments, optional potion type or
+optional console commands. Offers with an amount larger than one stack, such as 4 TNT
+minecarts, are delivered as several stacks that add up to the configured amount. `shop.yml` is loaded and validated when the plugin starts, and invalid
+entries are skipped with a warning in the server console.
+
+Edit either file, then run `/sponge reload` in game or from the console (requires `sponge.admin`).
+Changes apply immediately to messages, new items, open bank menus, open leaderboard menus and open
+shop menus. If either file has a YAML error, the reload fails with a clear message and the
+previous settings stay active; the error is written to the server console.
 
 ## Storage
 

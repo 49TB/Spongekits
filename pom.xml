@@ -10,7 +10,7 @@
     <packaging>jar</packaging>
 
     <name>SpongeKits</name>
-    <description>Standalone virtual and physical coin economy with an interactive bank GUI, leaderboard and configurable messages.</description>
+    <description>Standalone virtual and physical coin economy with an interactive bank GUI, configurable shop, leaderboard and configurable messages.</description>
     <url>https://spongekits.net</url>
 
     <properties>

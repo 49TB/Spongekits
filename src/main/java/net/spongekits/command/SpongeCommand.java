@@ -6,6 +6,8 @@ import net.spongekits.baltop.BaltopGuiManager;
 import net.spongekits.bank.BankGuiManager;
 import net.spongekits.config.PluginConfig;
 import net.spongekits.economy.EconomyManager;
+import net.spongekits.shop.ShopConfig;
+import net.spongekits.shop.ShopGuiManager;
 import net.spongekits.util.NumberUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
@@ -20,7 +22,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * Handles {@code /sponge <bank|bal|pay|baltop|give|set|reload>} and its tab completion.
+ * Handles {@code /sponge <bank|bal|pay|baltop|shop|give|set|reload>} and its tab completion.
  */
 public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
@@ -32,14 +34,18 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     private final EconomyManager economy;
     private final BankGuiManager bankGuis;
     private final BaltopGuiManager baltopGuis;
+    private final ShopGuiManager shopGuis;
     private final PluginConfig config;
+    private final ShopConfig shopConfig;
 
     public SpongeCommand(EconomyManager economy, BankGuiManager bankGuis, BaltopGuiManager baltopGuis,
-                         PluginConfig config) {
+                         ShopGuiManager shopGuis, PluginConfig config, ShopConfig shopConfig) {
         this.economy = economy;
         this.bankGuis = bankGuis;
         this.baltopGuis = baltopGuis;
+        this.shopGuis = shopGuis;
         this.config = config;
+        this.shopConfig = shopConfig;
     }
 
     @Override
@@ -53,6 +59,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             case "bal" -> handleBalance(sender, args);
             case "pay" -> handlePay(sender, args);
             case "baltop" -> handleBaltop(sender, args);
+            case "shop" -> handleShop(sender, args);
             case "give" -> handleGive(sender, args);
             case "set" -> handleSet(sender, args);
             case "reload" -> handleReload(sender, args);
@@ -69,6 +76,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
                 options.add("bal");
                 options.add("bank");
                 options.add("baltop");
+                options.add("shop");
                 options.add("pay");
             }
             if (sender.hasPermission(PERMISSION_ADMIN)) {
@@ -216,6 +224,22 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         baltopGuis.open(player);
     }
 
+    private void handleShop(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(PERMISSION_USE)) {
+            config.send(sender, "no-permission");
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            config.send(sender, "player-only");
+            return;
+        }
+        if (args.length != 1) {
+            sendUsage(player, "shop");
+            return;
+        }
+        shopGuis.open(player);
+    }
+
     private void handleGive(CommandSender sender, String[] args) {
         if (!sender.hasPermission(PERMISSION_ADMIN)) {
             config.send(sender, "no-permission");
@@ -291,12 +315,15 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             sendUsage(sender, "reload");
             return;
         }
-        if (!config.reload()) {
+        boolean configLoaded = config.reload();
+        boolean shopLoaded = shopConfig.reload();
+        bankGuis.refreshOpenGuis();
+        baltopGuis.reloadOpenGuis();
+        shopGuis.reloadOpenGuis();
+        if (!configLoaded || !shopLoaded) {
             config.send(sender, "reload-failed");
             return;
         }
-        bankGuis.refreshOpenGuis();
-        baltopGuis.reloadOpenGuis();
         config.send(sender, "reload-success");
     }
 
@@ -315,6 +342,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             sendHelpLine(sender, "bal");
             sendHelpLine(sender, "pay");
             sendHelpLine(sender, "baltop");
+            sendHelpLine(sender, "shop");
         }
         if (admin) {
             sendHelpLine(sender, "give");
