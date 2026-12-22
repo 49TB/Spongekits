@@ -150,7 +150,7 @@ public final class EconomyManager {
         List<LeaderboardEntry> entries = new ArrayList<>(accounts.size());
         for (Map.Entry<UUID, Account> entry : accounts.entrySet()) {
             Account account = entry.getValue();
-            String name = account.name().isEmpty() ? "Unknown" : account.name();
+            String name = account.name();
             entries.add(new LeaderboardEntry(entry.getKey(), name, account.balance()));
         }
         entries.sort(Comparator.comparingLong(LeaderboardEntry::balance).reversed()

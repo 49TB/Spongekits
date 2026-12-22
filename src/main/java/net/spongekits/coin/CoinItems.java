@@ -1,7 +1,6 @@
 package net.spongekits.coin;
 
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.spongekits.config.PluginConfig;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
@@ -9,15 +8,14 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 
-import java.util.List;
 
 /**
  * Creates and recognizes physical Sponge coins.
  *
- * <p>A physical coin is a {@link Material#GOLD_NUGGET} with a fixed display name and lore,
- * plus a hidden persistent data tag ({@code sponge_coin = 1}). Only the persistent data tag
- * decides whether an item is a valid coin, so a copy made in an anvil or with commands never
- * counts as a coin.</p>
+ * <p>A physical coin is a {@link Material#GOLD_NUGGET} with the configured display name
+ * and lore, plus a hidden persistent data tag ({@code sponge_coin = 1}). Only the
+ * persistent data tag decides whether an item is a valid coin, so a copy made in an
+ * anvil or with commands never counts as a coin.</p>
  */
 public final class CoinItems {
 
@@ -28,36 +26,12 @@ public final class CoinItems {
     /** Value stored under the coin key. */
     public static final int TAG_VALUE = 1;
 
-    /**
-     * Display name: &#FFE090ᴄ&#FFD66Dᴏ&#FFCD49ɪ&#FFC326ɴ, not italic.
-     */
-    public static final String DISPLAY_NAME_MINI_MESSAGE =
-            "<!italic><#FFE090>ᴄ<#FFD66D>ᴏ<#FFCD49>ɪ<#FFC326>ɴ";
-
-    /**
-     * Lore line 1: &8| ᴄᴜʀʀᴇɴᴄʏ, not italic.
-     */
-    public static final String LORE_CURRENCY_MINI_MESSAGE =
-            "<!italic><#555555>| ᴄᴜʀʀᴇɴᴄʏ";
-
-    /**
-     * Lore line 2: &8| &#FFE0901&#FFDB7Ex &#FFD25Bᴄ&#FFCD49ᴏ&#FFC838ɪ&#FFC326ɴ, not italic.
-     */
-    public static final String LORE_VALUE_MINI_MESSAGE =
-            "<!italic><#555555>| <#FFE090>1<#FFDB7E>x <#FFD25B>ᴄ<#FFCD49>ᴏ<#FFC838>ɪ<#FFC326>ɴ";
-
-    private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
-
     private final NamespacedKey coinKey;
-    private final Component displayName;
-    private final List<Component> lore;
+    private final PluginConfig config;
 
-    public CoinItems(Plugin plugin) {
+    public CoinItems(Plugin plugin, PluginConfig config) {
         this.coinKey = new NamespacedKey(plugin, "sponge_coin");
-        this.displayName = MINI_MESSAGE.deserialize(DISPLAY_NAME_MINI_MESSAGE);
-        this.lore = List.of(
-                MINI_MESSAGE.deserialize(LORE_CURRENCY_MINI_MESSAGE),
-                MINI_MESSAGE.deserialize(LORE_VALUE_MINI_MESSAGE));
+        this.config = config;
     }
 
     /**
@@ -88,8 +62,8 @@ public final class CoinItems {
     }
 
     private void applyCoinMeta(ItemMeta meta) {
-        meta.displayName(displayName);
-        meta.lore(lore);
+        meta.displayName(config.itemComponent("coin-item.name"));
+        meta.lore(config.itemLore("coin-item.lore"));
         meta.getPersistentDataContainer().set(coinKey, PersistentDataType.INTEGER, TAG_VALUE);
     }
 }

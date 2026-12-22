@@ -1,0 +1,261 @@
+# ============================================================
+#  SpongeKits configuration
+# ============================================================
+# Text format:
+#   MiniMessage : <#FFE090>, <gradient:#FFE090:#FFC326>, <bold>, ...
+#   Legacy codes: &a, &c, &l, &8 and hex &#RRGGBB
+# Both formats can be mixed in the same text.
+# Placeholders in braces, such as {player}, are replaced by the plugin.
+# Reload live with /sponge reload (permission: sponge.admin).
+
+# Text placed in front of chat messages. Set to "" to turn the prefix off.
+prefix: "<gradient:#FFE090:#FFC326><bold>SpongeKits</bold></gradient> <dark_gray>»</dark_gray> "
+
+# ------------------------------------------------------------
+# Number formatting
+# ------------------------------------------------------------
+number-format:
+  # Display mode for numbers:
+  #   SHORT  -> 540, 1.5K, 250K, 9.96B, 1.2T (trailing zeros are removed)
+  #   COMMAS -> 540, 1,500, 250,000, 9,960,000,000
+  mode: SHORT
+  # Decimal places in SHORT mode (0-4). Trailing zeros are always removed.
+  short-decimals: 2
+  # Optional per-place overrides. Use DEFAULT to follow "mode" above,
+  # or set SHORT or COMMAS.
+  balance-mode: DEFAULT   # /sponge bal and the bank balance item
+  baltop-mode: DEFAULT    # /sponge baltop player heads
+
+# Currency names used by the {unit} and {unit_title} placeholders.
+currency:
+  singular: "coin"
+  plural: "coins"
+  title-singular: "Coin"
+  title-plural: "Coins"
+
+# ------------------------------------------------------------
+# General messages
+# ------------------------------------------------------------
+# Amount errors accept {input}, {min}, {max}, {raw_min}, {raw_max} and {reason}.
+no-permission: "<red>You do not have permission to use this command.</red>"
+player-only: "<red>Only players can use this command.</red>"
+player-not-found: "<red>Player <white>{player}</white> was not found. They must join the server once first.</red>"
+invalid-amount: "<red><input> is not a valid amount. Enter a number from <min> to <max>, like <white>100</white>, <white>1k</white> or <white>1.5m</white>.</red>"
+not-enough-coins: "<red>You do not have enough coins. You have <balance> <unit>.</red>"
+cannot-pay-self: "<red>You cannot pay yourself.</red>"
+reload-success: "<green>SpongeKits configuration reloaded.</green>"
+reload-failed: "<red>Could not reload the configuration. Check the server console for details.</red>"
+unknown-subcommand: "<red>Unknown subcommand. Use <white>/sponge</white> for help.</red>"
+usage: "<red>Usage: <white>{usage}</white></red>"
+limit-reached: "<red>That would push <white>{player}</white>'s balance above the maximum of <white>{max}</white> coins.</red>"
+pay-failed: "<red>Your payment could not be completed. Please try again.</red>"
+
+# Command usage strings. They are inserted into the "usage" message and the help page.
+usage-text:
+  bank: "/sponge bank"
+  bal: "/sponge bal [player]"
+  pay: "/sponge pay <player> <amount>"
+  baltop: "/sponge baltop"
+  give: "/sponge give <player> <amount>"
+  set: "/sponge set <player> <amount>"
+  reload: "/sponge reload"
+
+# Help page shown by /sponge.
+help:
+  header: "<gradient:#FFE090:#FFC326><bold>SpongeKits</bold></gradient> <dark_gray>|</dark_gray> <gray>Coin Economy</gray>"
+  # Placeholders: {usage}, {description}
+  line: "<#555555>| <white>{usage}</white> <dark_gray>-</dark_gray> <gray>{description}</gray>"
+  bank:
+    usage: "/sponge bank"
+    description: "Open the bank menu."
+  bal:
+    usage: "/sponge bal [player]"
+    description: "Check a coin balance."
+  pay:
+    usage: "/sponge pay <player> <amount>"
+    description: "Send coins to another player."
+  baltop:
+    usage: "/sponge baltop"
+    description: "Open the richest players menu."
+  give:
+    usage: "/sponge give <player> <amount>"
+    description: "Give coins to a player."
+  set:
+    usage: "/sponge set <player> <amount>"
+    description: "Set a player's balance."
+  reload:
+    usage: "/sponge reload"
+    description: "Reload config.yml."
+
+# ------------------------------------------------------------
+# Economy messages
+# ------------------------------------------------------------
+# Placeholders:
+#   {player}       player name (target for sent/admin messages, sender for received messages)
+#   {amount}       formatted amount
+#   {raw_amount}   exact amount with commas
+#   {balance}      formatted balance
+#   {raw_balance}  exact balance with commas
+#   {unit}, {unit_title}            currency word for the main amount
+#   {amount_unit}, {amount_unit_title}, {balance_unit}, {balance_unit_title}
+bal-self: "<#555555>| <gray>Your balance: <#FFE090>{balance} {unit} <dark_gray>({raw_balance})</dark_gray>"
+bal-other: "<#555555>| <gray>{player} has <#FFE090>{balance} {unit} <dark_gray>({raw_balance})</dark_gray>."
+pay-sent: "<#FFE090>You paid <amount> <amount_unit> to <player>. <dark_gray>|</dark_gray> <gray>Balance: <#FFE090><balance> <balance_unit>"
+pay-received: "<#FFE090>You received <amount> <amount_unit> from <player>. <dark_gray>|</dark_gray> <gray>Balance: <#FFE090><balance> <balance_unit>"
+admin-give: "<#FFE090>Gave <amount> <amount_unit> to <player>. <dark_gray>|</dark_gray> <gray>Balance: <#FFE090><balance> <balance_unit>"
+admin-give-received: "<#FFE090>You received <amount> <amount_unit> from an admin. <dark_gray>|</dark_gray> <gray>Balance: <#FFE090><balance> <balance_unit>"
+admin-set: "<#FFE090>Set <player>'s balance to <amount> <amount_unit>. <dark_gray>|</dark_gray> <gray>New balance: <#FFE090><balance> <balance_unit>"
+admin-set-received: "<#FFE090>An admin set your balance to <balance> <balance_unit>."
+# Kill reward chat message: {amount}, {victim}, {player}, {balance}.
+kill-reward: "<#FFE090>+<amount> <amount_unit> <#555555>| <gray>You defeated <white>{victim}</white>. <dark_gray>|</dark_gray> <gray>Balance: <#FFE090><balance> <balance_unit>"
+# Kill reward action bar: {amount}, {victim}, {player}, {balance}.
+kill-reward-action-bar: "<#FFE090>+<amount> <amount_unit> <#555555>| <gray>Kill reward"
+
+# ------------------------------------------------------------
+# Physical coin item
+# ------------------------------------------------------------
+coin-item:
+  name: "&#FFE090ᴄ&#FFD66Dᴏ&#FFCD49ɪ&#FFC326ɴ"
+  lore:
+    - "&8| ᴄᴜʀʀᴇɴᴄʏ"
+    - "&8| &#FFE0901&#FFDB7Ex &#FFD25Bᴄ&#FFCD49ᴏ&#FFC838ɪ&#FFC326ɴ"
+
+# ------------------------------------------------------------
+# Bank GUI (/sponge bank)
+# ------------------------------------------------------------
+bank-gui:
+  # Placeholders: {player}
+  title: "<gradient:#FFE090:#FFC326><bold>Sponge Bank</bold></gradient>"
+  # Shared placeholders: {player}, {balance}, {raw_balance}, {balance_unit},
+  # {physical}, {raw_physical}, {physical_unit} (physical = coins in inventory).
+  balance-item:
+    name: "<gradient:#FFE090:#FFC326><bold>Bank Balance</bold></gradient>"
+    lore:
+      - "<#555555>| <gray>Virtual balance: <#FFE090>{balance} {balance_unit} <dark_gray>({raw_balance})</dark_gray>"
+      - "<#555555>| <gray>Coins in inventory: <#FFE090>{physical} <dark_gray>({raw_physical})</dark_gray>"
+      - ""
+      - "<#555555>| <gray>Withdraw coins to carry them as items."
+  # Every button uses {amount}, {raw_amount}, {unit}, {unit_title}, {status},
+  # {balance}, {raw_balance}, {balance_unit} and {free_space}.
+  # "max" adds {max_withdraw} and {raw_max_withdraw}.
+  # The last lore line may use {status} for the live button status.
+  withdraw-1:
+    name: "<bold><gradient:#FFE090:#FFC326>Withdraw {amount} {unit_title}</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Receive <white>{amount}</white> physical {unit}."
+      - "<#555555>| <gray>Cost: <#FFE090>{amount} {unit}"
+      - ""
+      - "{status}"
+  withdraw-10:
+    name: "<bold><gradient:#FFE090:#FFC326>Withdraw {amount} {unit_title}</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Receive <white>{amount}</white> physical {unit}."
+      - "<#555555>| <gray>Cost: <#FFE090>{amount} {unit}"
+      - ""
+      - "{status}"
+  withdraw-64:
+    name: "<bold><gradient:#FFE090:#FFC326>Withdraw {amount} {unit_title}</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Receive <white>{amount}</white> physical {unit}."
+      - "<#555555>| <gray>Cost: <#FFE090>{amount} {unit}"
+      - ""
+      - "{status}"
+  withdraw-max:
+    name: "<bold><gradient:#FFE090:#FFC326>Withdraw Max</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Withdraw as many coins as you can carry."
+      - "<#555555>| <gray>You will receive: <#FFE090>{max_withdraw} {unit}"
+      - ""
+      - "{status}"
+  deposit-1:
+    name: "<bold><gradient:#FFE090:#FFC326>Deposit {amount} {unit_title}</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Deposit <white>{amount}</white> physical {unit} into your bank."
+      - "<#555555>| <gray>Coins in inventory: <#FFE090>{physical}"
+      - ""
+      - "{status}"
+  deposit-10:
+    name: "<bold><gradient:#FFE090:#FFC326>Deposit {amount} {unit_title}</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Deposit <white>{amount}</white> physical {unit} into your bank."
+      - "<#555555>| <gray>Coins in inventory: <#FFE090>{physical}"
+      - ""
+      - "{status}"
+  deposit-64:
+    name: "<bold><gradient:#FFE090:#FFC326>Deposit {amount} {unit_title}</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Deposit <white>{amount}</white> physical {unit} into your bank."
+      - "<#555555>| <gray>Coins in inventory: <#FFE090>{physical}"
+      - ""
+      - "{status}"
+  deposit-max:
+    name: "<bold><gradient:#FFE090:#FFC326>Deposit Max</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Deposit every physical coin in your inventory."
+      - "<#555555>| <gray>Coins ready to deposit: <#FFE090>{physical}"
+      - ""
+      - "{status}"
+  # Status text inserted into {status} on the buttons above.
+  status:
+    click-withdraw: "<green>Click to withdraw.</green>"
+    click-deposit: "<green>Click to deposit.</green>"
+    not-enough-coins: "<red>You do not have enough coins.</red>"
+    not-enough-space: "<red>Not enough inventory space.</red>"
+    no-coins: "<red>You do not have any coins.</red>"
+    no-coins-to-deposit: "<red>You do not have any coins.</red>"
+    inventory-full: "<red>Your inventory is full.</red>"
+    deposit-ready: "<green>Click to deposit {physical} {unit}.</green>"
+  # Action bar messages.
+  # Placeholders: {amount}, {unit}, {unit_title}, {balance}, {balance_unit},
+  # {physical}, {physical_unit}, {requested}, {raw_requested}, {space}, {raw_space}.
+  messages:
+    withdrawn: "<#FFE090>Withdrew <amount> <unit>."
+    deposited: "<#FFE090>Deposited <amount> <unit>."
+    inventory-full: "<red>Your inventory is full.</red>"
+    no-physical-coins: "<red>You do not have any coins to deposit.</red>"
+    no-coins: "<red>You do not have any coins to withdraw.</red>"
+    not-enough-coins: "<red>You need <requested> <unit> to withdraw that. You have <balance>.</red>"
+    not-enough-physical-coins: "<red>You need <requested> <unit> to deposit that. You have <physical> in your inventory.</red>"
+    not-enough-space: "<red>You need room for <requested> <unit>. You can only carry <space> more.</red>"
+    limit-reached: "<red>Your balance cannot hold that many coins.</red>"
+    action-failed: "<red>That action could not be completed.</red>"
+
+# ------------------------------------------------------------
+# Baltop GUI (/sponge baltop)
+# ------------------------------------------------------------
+baltop-gui:
+  # Placeholders: {player}, {page}, {max_page}
+  title: "<gradient:#FFE090:#FFC326><bold>Sponge Baltop</bold></gradient>"
+  # Name shown for an account with no known player name.
+  unknown-player: "Unknown"
+  head:
+    # Placeholders: {player}, {rank}, {balance}, {raw_balance}, {unit}, {unit_title}
+    name: "<white>{player} <gray>(#{rank})"
+    lore:
+      - "<gray>Balance: <green>{balance}"
+  next-page:
+    # Placeholders: {page} (target page), {current_page}, {max_page}, {player}
+    name: "<bold><gradient:#FFE090:#FFC326>Next Page</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Open page <white>{page}</white> of <white>{max_page}</white>."
+      - ""
+      - "<green>Click to open.</green>"
+  prev-page:
+    # Placeholders: {page} (target page), {current_page}, {max_page}, {player}
+    name: "<bold><gradient:#FFE090:#FFC326>Previous Page</gradient></bold>"
+    lore:
+      - "<#555555>| <gray>Open page <white>{page}</white> of <white>{max_page}</white>."
+      - ""
+      - "<green>Click to open.</green>"
+  page-info:
+    # Placeholders: {page}, {max_page}, {player}
+    name: "<bold><gradient:#FFE090:#FFC326>Page {page} / {max_page}</gradient></bold>"
+    # Placeholders: {page}, {max_page}, {player}, {rank_summary}
+    lore:
+      - "<#555555>| {rank_summary}"
+      - "<#555555>| <gray>Sorted by balance, highest first."
+    # Inserted into {rank_summary} on pages with ranked players.
+    # Placeholders: {first_rank}, {last_rank}
+    rank-summary: "<gray>Showing ranks <white>{first_rank}</white> to <white>{last_rank}</white>.</gray>"
+    # Inserted into {rank_summary} on an empty page.
+    empty-rank-summary: "<gray>No ranked players yet.</gray>"

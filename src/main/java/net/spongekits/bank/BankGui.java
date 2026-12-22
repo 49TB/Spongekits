@@ -2,8 +2,9 @@ package net.spongekits.bank;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.spongekits.config.PluginConfig;
 import net.spongekits.economy.EconomyManager;
-import net.spongekits.util.Text;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -11,6 +12,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -42,26 +44,24 @@ public final class BankGui implements InventoryHolder {
     public static final int DEPOSIT_64_SLOT = 16;
     public static final int DEPOSIT_MAX_SLOT = 17;
 
-    private static final Component TITLE =
-            Text.parse("<gradient:#FFE090:#FFC326><bold>Sponge Bank</bold></gradient>");
     private static final List<Integer> BORDER_SLOTS =
             List.of(0, 1, 2, 3, 5, 6, 7, 8, 18, 19, 20, 21, 22, 23, 24, 25, 26);
-
-    private static final String GRADIENT_OPEN = "<gradient:#FFE090:#FFC326>";
-    private static final String GRADIENT_CLOSE = "</gradient>";
 
     private final Player owner;
     private final UUID ownerId;
     private final EconomyManager economy;
     private final BankService service;
+    private final PluginConfig config;
     private final Inventory inventory;
 
-    public BankGui(Player owner, EconomyManager economy, BankService service) {
+    public BankGui(Player owner, EconomyManager economy, BankService service, PluginConfig config) {
         this.owner = owner;
         this.ownerId = owner.getUniqueId();
         this.economy = economy;
         this.service = service;
-        this.inventory = Bukkit.createInventory(this, SIZE, TITLE);
+        this.config = config;
+        this.inventory = Bukkit.createInventory(this, SIZE,
+                config.component("bank-gui.title", Placeholder.unparsed("player", owner.getName())));
     }
 
     @Override
@@ -104,17 +104,17 @@ public final class BankGui implements InventoryHolder {
         }
         setIfChanged(DIVIDER_SLOT, createPane(Material.GRAY_STAINED_GLASS_PANE));
 
-        setIfChanged(INFO_SLOT, createInfoItem(balance, physical));
+        setIfChanged(INFO_SLOT, createInfoItem(balance, physical, freeSpace));
 
-        setIfChanged(WITHDRAW_1_SLOT, createWithdrawButton(1, balance, freeSpace));
-        setIfChanged(WITHDRAW_10_SLOT, createWithdrawButton(10, balance, freeSpace));
-        setIfChanged(WITHDRAW_64_SLOT, createWithdrawButton(64, balance, freeSpace));
-        setIfChanged(WITHDRAW_MAX_SLOT, createWithdrawMaxButton(balance, freeSpace, maxWithdraw));
+        setIfChanged(WITHDRAW_1_SLOT, createWithdrawButton("withdraw-1", 1, balance, freeSpace));
+        setIfChanged(WITHDRAW_10_SLOT, createWithdrawButton("withdraw-10", 10, balance, freeSpace));
+        setIfChanged(WITHDRAW_64_SLOT, createWithdrawButton("withdraw-64", 64, balance, freeSpace));
+        setIfChanged(WITHDRAW_MAX_SLOT, createWithdrawMaxButton(balance, physical, freeSpace, maxWithdraw));
 
-        setIfChanged(DEPOSIT_1_SLOT, createDepositButton(1, physical));
-        setIfChanged(DEPOSIT_10_SLOT, createDepositButton(10, physical));
-        setIfChanged(DEPOSIT_64_SLOT, createDepositButton(64, physical));
-        setIfChanged(DEPOSIT_MAX_SLOT, createDepositMaxButton(physical));
+        setIfChanged(DEPOSIT_1_SLOT, createDepositButton("deposit-1", 1, balance, physical, freeSpace));
+        setIfChanged(DEPOSIT_10_SLOT, createDepositButton("deposit-10", 10, balance, physical, freeSpace));
+        setIfChanged(DEPOSIT_64_SLOT, createDepositButton("deposit-64", 64, balance, physical, freeSpace));
+        setIfChanged(DEPOSIT_MAX_SLOT, createDepositMaxButton(balance, physical, freeSpace));
     }
 
     private void setIfChanged(int slot, ItemStack item) {
@@ -134,105 +134,90 @@ public final class BankGui implements InventoryHolder {
         return pane;
     }
 
-    private static ItemStack createInfoItem(long balance, long physical) {
+    private ItemStack createInfoItem(long balance, long physical, int freeSpace) {
+        TagResolver[] resolvers = baseResolvers(balance, balance, physical, freeSpace);
         ItemStack item = new ItemStack(Material.NETHER_STAR);
         item.editMeta(meta -> {
-            meta.displayName(Text.parse("<!italic><gradient:#FFE090:#FFC326><bold>Bank Balance</bold></gradient>"));
-            meta.lore(List.of(
-                    Text.parse("<!italic><#555555>| <gray>Virtual balance: <#FFE090><balance> <unit>",
-                            Placeholder.unparsed("balance", Text.amount(balance)),
-                            Placeholder.unparsed("unit", Text.unit(balance))),
-                    Text.parse("<!italic><#555555>| <gray>Coins in inventory: <#FFE090><physical>",
-                            Placeholder.unparsed("physical", Text.amount(physical))),
-                    Component.empty(),
-                    Text.parse("<!italic><#555555>| <gray>Withdraw coins to carry them as items.")));
+            meta.displayName(config.itemComponent("bank-gui.balance-item.name", resolvers));
+            meta.lore(config.itemLore("bank-gui.balance-item.lore", resolvers));
         });
         return item;
     }
 
-    private static ItemStack createWithdrawButton(int amount, long balance, int freeSpace) {
-        String status;
+    private ItemStack createWithdrawButton(String key, int amount, long balance, int freeSpace) {
+        String statusKey;
         if (balance < amount) {
-            status = "<!italic><red>You do not have enough coins.</red>";
+            statusKey = "bank-gui.status.not-enough-coins";
         } else if (freeSpace < amount) {
-            status = "<!italic><red>Not enough inventory space.</red>";
+            statusKey = "bank-gui.status.not-enough-space";
         } else {
-            status = "<!italic><green>Click to withdraw.</green>";
+            statusKey = "bank-gui.status.click-withdraw";
         }
-        String amountText = Text.amount(amount);
-        String unitText = Text.unit(amount);
-        return createButton(Material.GOLD_NUGGET, "Withdraw " + amountText + " " + titleUnit(amount), List.of(
-                Text.parse("<!italic><#555555>| <gray>Receive <white><amount></white> physical <unit>.",
-                        Placeholder.unparsed("amount", amountText),
-                        Placeholder.unparsed("unit", unitText)),
-                Text.parse("<!italic><#555555>| <gray>Cost: <#FFE090><amount> <unit>",
-                        Placeholder.unparsed("amount", amountText),
-                        Placeholder.unparsed("unit", unitText)),
-                Component.empty(),
-                Text.parse(status)));
+        return createButton(Material.GOLD_NUGGET, "bank-gui." + key, amount, balance, 0L, freeSpace, statusKey);
     }
 
-    private static ItemStack createWithdrawMaxButton(long balance, int freeSpace, long maxWithdraw) {
-        String status;
+    private ItemStack createWithdrawMaxButton(long balance, long physical, int freeSpace, long maxWithdraw) {
+        String statusKey;
         if (balance <= 0L) {
-            status = "<!italic><red>You do not have any coins.</red>";
+            statusKey = "bank-gui.status.no-coins";
         } else if (freeSpace <= 0) {
-            status = "<!italic><red>Your inventory is full.</red>";
+            statusKey = "bank-gui.status.inventory-full";
         } else {
-            status = "<!italic><green>Click to withdraw.</green>";
+            statusKey = "bank-gui.status.click-withdraw";
         }
-        return createButton(Material.GOLD_BLOCK, "Withdraw Max", List.of(
-                Text.parse("<!italic><#555555>| <gray>Withdraw as many coins as you can carry."),
-                Text.parse("<!italic><#555555>| <gray>You will receive: <#FFE090><max> <unit>",
-                        Placeholder.unparsed("max", Text.amount(maxWithdraw)),
-                        Placeholder.unparsed("unit", Text.unit(maxWithdraw))),
-                Component.empty(),
-                Text.parse(status)));
+        return createButton(Material.GOLD_BLOCK, "bank-gui.withdraw-max", maxWithdraw, balance, physical, freeSpace, statusKey);
     }
 
-    private static ItemStack createDepositButton(int amount, long physical) {
-        String status = physical >= amount
-                ? "<!italic><green>Click to deposit.</green>"
-                : "<!italic><red>You do not have enough coins.</red>";
-        String amountText = Text.amount(amount);
-        String unitText = Text.unit(amount);
-        return createButton(Material.GOLD_INGOT, "Deposit " + amountText + " " + titleUnit(amount), List.of(
-                Text.parse("<!italic><#555555>| <gray>Deposit <white><amount></white> physical <unit> into your bank.",
-                        Placeholder.unparsed("amount", amountText),
-                        Placeholder.unparsed("unit", unitText)),
-                Text.parse("<!italic><#555555>| <gray>Coins in inventory: <#FFE090><physical>",
-                        Placeholder.unparsed("physical", Text.amount(physical))),
-                Component.empty(),
-                Text.parse(status)));
+    private ItemStack createDepositButton(String key, int amount, long balance, long physical, int freeSpace) {
+        String statusKey = physical >= amount
+                ? "bank-gui.status.click-deposit"
+                : "bank-gui.status.not-enough-coins";
+        return createButton(Material.GOLD_INGOT, "bank-gui." + key, amount, balance, physical, freeSpace, statusKey);
     }
 
-    private static ItemStack createDepositMaxButton(long physical) {
-        Component status = physical <= 0L
-                ? Text.parse("<!italic><red>You do not have any coins to deposit.</red>")
-                : Text.parse("<!italic><green>Click to deposit <physical> <unit>.</green>",
-                        Placeholder.unparsed("physical", Text.amount(physical)),
-                        Placeholder.unparsed("unit", Text.unit(physical)));
-        return createButton(Material.HOPPER, "Deposit Max", List.of(
-                Text.parse("<!italic><#555555>| <gray>Deposit every physical coin in your inventory."),
-                Text.parse("<!italic><#555555>| <gray>Coins ready to deposit: <#FFE090><physical>",
-                        Placeholder.unparsed("physical", Text.amount(physical))),
-                Component.empty(),
-                status));
+    private ItemStack createDepositMaxButton(long balance, long physical, int freeSpace) {
+        String statusKey = physical <= 0L
+                ? "bank-gui.status.no-coins-to-deposit"
+                : "bank-gui.status.deposit-ready";
+        return createButton(Material.HOPPER, "bank-gui.deposit-max", physical, balance, physical, freeSpace, statusKey);
     }
 
-    private static String titleUnit(int amount) {
-        return amount == 1 ? "Coin" : "Coins";
-    }
-
-    /**
-     * Builds a button icon. The name is plain internal text, never user input.
-     */
-    private static ItemStack createButton(Material material, String name, List<Component> lore) {
+    private ItemStack createButton(Material material, String path, long primaryAmount, long balance,
+                                   long physical, int freeSpace, String statusPath) {
+        TagResolver[] base = baseResolvers(primaryAmount, balance, physical, freeSpace);
+        Component status = config.itemComponent(statusPath, base);
+        TagResolver[] resolvers = new TagResolver[base.length + 1];
+        System.arraycopy(base, 0, resolvers, 0, base.length);
+        resolvers[base.length] = Placeholder.component("status", status);
         ItemStack item = new ItemStack(material);
         item.editMeta(meta -> {
-            meta.displayName(Text.parse("<!italic><bold>" + GRADIENT_OPEN + name + GRADIENT_CLOSE + "</bold>"));
-            meta.lore(lore);
+            meta.displayName(config.itemComponent(path + ".name", resolvers));
+            meta.lore(config.itemLore(path + ".lore", resolvers));
         });
         return item;
+    }
+
+    private TagResolver[] baseResolvers(long primaryAmount, long balance, long physical, int freeSpace) {
+        List<TagResolver> resolvers = new ArrayList<>();
+        resolvers.add(Placeholder.unparsed("player", owner.getName()));
+        resolvers.add(Placeholder.unparsed("amount", config.format(primaryAmount)));
+        resolvers.add(Placeholder.unparsed("raw_amount", config.raw(primaryAmount)));
+        resolvers.add(Placeholder.unparsed("unit", config.unit(primaryAmount)));
+        resolvers.add(Placeholder.unparsed("unit_title", config.unitTitle(primaryAmount)));
+        resolvers.add(Placeholder.unparsed("amount_unit", config.unit(primaryAmount)));
+        resolvers.add(Placeholder.unparsed("amount_unit_title", config.unitTitle(primaryAmount)));
+        resolvers.add(Placeholder.unparsed("max_withdraw", config.format(primaryAmount)));
+        resolvers.add(Placeholder.unparsed("raw_max_withdraw", config.raw(primaryAmount)));
+        resolvers.add(Placeholder.unparsed("balance", config.formatBalance(balance)));
+        resolvers.add(Placeholder.unparsed("raw_balance", config.raw(balance)));
+        resolvers.add(Placeholder.unparsed("balance_unit", config.unit(balance)));
+        resolvers.add(Placeholder.unparsed("balance_unit_title", config.unitTitle(balance)));
+        resolvers.add(Placeholder.unparsed("physical", config.format(physical)));
+        resolvers.add(Placeholder.unparsed("raw_physical", config.raw(physical)));
+        resolvers.add(Placeholder.unparsed("physical_unit", config.unit(physical)));
+        resolvers.add(Placeholder.unparsed("physical_unit_title", config.unitTitle(physical)));
+        resolvers.add(Placeholder.unparsed("free_space", config.format(freeSpace)));
+        resolvers.add(Placeholder.unparsed("raw_free_space", Long.toString(freeSpace)));
+        return resolvers.toArray(TagResolver[]::new);
     }
 }

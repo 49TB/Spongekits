@@ -1,5 +1,6 @@
 package net.spongekits.baltop;
 
+import net.spongekits.config.PluginConfig;
 import net.spongekits.economy.EconomyManager;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
@@ -13,6 +14,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.plugin.Plugin;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -28,13 +30,15 @@ public final class BaltopGuiManager implements Listener {
     private final Plugin plugin;
     private final EconomyManager economy;
     private final HeadProfileCache heads;
+    private final PluginConfig config;
     /** Leaderboard menus that are currently open, keyed by the owner's UUID. */
     private final Map<UUID, BaltopGui> openGuis = new HashMap<>();
 
-    public BaltopGuiManager(Plugin plugin, EconomyManager economy, HeadProfileCache heads) {
+    public BaltopGuiManager(Plugin plugin, EconomyManager economy, HeadProfileCache heads, PluginConfig config) {
         this.plugin = plugin;
         this.economy = economy;
         this.heads = heads;
+        this.config = config;
         heads.setOnResolved(this::refreshHead);
     }
 
@@ -42,7 +46,7 @@ public final class BaltopGuiManager implements Listener {
      * Creates and opens a fresh leaderboard menu for a player on page 1.
      */
     public void open(Player player) {
-        BaltopGui gui = new BaltopGui(plugin, player, economy, heads);
+        BaltopGui gui = new BaltopGui(plugin, player, economy, heads, config);
         openGuis.put(player.getUniqueId(), gui);
         // showPage() only schedules the animation; the first heads appear one tick after open().
         gui.showPage(1);
@@ -74,10 +78,10 @@ public final class BaltopGuiManager implements Listener {
         }
         int slot = event.getRawSlot();
         if (slot == BaltopGui.PREVIOUS_SLOT && gui.getPage() > 1) {
-            gui.showPage(gui.getPage() - 1);
+            gui.showPage(gui.getPage() - 1, true);
             player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, PAGE_TURN_VOLUME, PAGE_TURN_PITCH);
         } else if (slot == BaltopGui.NEXT_SLOT && gui.getPage() < gui.getTotalPages()) {
-            gui.showPage(gui.getPage() + 1);
+            gui.showPage(gui.getPage() + 1, true);
             player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, PAGE_TURN_VOLUME, PAGE_TURN_PITCH);
         }
     }
@@ -95,12 +99,24 @@ public final class BaltopGuiManager implements Listener {
 
     /**
      * Stops the fill animation as soon as the menu closes, so no sound keeps playing after it.
+     * The close event of an old inventory (from turning a page) is ignored because the menu
+     * already shows its new inventory.
      */
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
-        if (event.getView().getTopInventory().getHolder() instanceof BaltopGui gui) {
+        if (event.getView().getTopInventory().getHolder() instanceof BaltopGui gui
+                && event.getView().getTopInventory() == gui.getInventory()) {
             openGuis.remove(gui.getOwnerId(), gui);
             gui.markClosed();
+        }
+    }
+
+    /**
+     * Rebuilds every open leaderboard menu with the current configuration and text.
+     */
+    public void reloadOpenGuis() {
+        for (BaltopGui gui : new ArrayList<>(openGuis.values())) {
+            gui.reloadDisplay();
         }
     }
 

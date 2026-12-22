@@ -8,6 +8,7 @@ import net.spongekits.coin.CoinItems;
 import net.spongekits.coin.CoinProtectionListener;
 import net.spongekits.coin.PvpRewardListener;
 import net.spongekits.command.SpongeCommand;
+import net.spongekits.config.PluginConfig;
 import net.spongekits.economy.EconomyManager;
 import net.spongekits.economy.PlayerAccountListener;
 import net.spongekits.economy.YamlBalanceStore;
@@ -27,7 +28,13 @@ public final class SpongeKitsPlugin extends JavaPlugin {
 
     @Override
     public void onEnable() {
-        CoinItems coins = new CoinItems(this);
+        saveDefaultConfig();
+        PluginConfig config = new PluginConfig(this);
+        if (!config.reload()) {
+            getLogger().severe("Could not load config.yml. Using the built-in defaults until the file is fixed and /sponge reload succeeds.");
+        }
+
+        CoinItems coins = new CoinItems(this, config);
         economy = new EconomyManager(new YamlBalanceStore(getDataFolder(), getLogger()), getLogger());
         economy.load();
         for (Player online : getServer().getOnlinePlayers()) {
@@ -35,9 +42,9 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         }
 
         BankService bankService = new BankService(economy, coins);
-        BankGuiManager bankGuis = new BankGuiManager(economy, bankService);
+        BankGuiManager bankGuis = new BankGuiManager(economy, bankService, config);
         HeadProfileCache headProfiles = new HeadProfileCache(this);
-        baltopGuis = new BaltopGuiManager(this, economy, headProfiles);
+        baltopGuis = new BaltopGuiManager(this, economy, headProfiles, config);
 
         PluginCommand command = getCommand("sponge");
         if (command == null) {
@@ -45,18 +52,18 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
-        SpongeCommand commandHandler = new SpongeCommand(economy, bankGuis, baltopGuis);
+        SpongeCommand commandHandler = new SpongeCommand(economy, bankGuis, baltopGuis, config);
         command.setExecutor(commandHandler);
         command.setTabCompleter(commandHandler);
 
         getServer().getPluginManager().registerEvents(new PlayerAccountListener(economy), this);
-        getServer().getPluginManager().registerEvents(new PvpRewardListener(economy), this);
+        getServer().getPluginManager().registerEvents(new PvpRewardListener(economy, config), this);
         getServer().getPluginManager().registerEvents(new CoinProtectionListener(coins), this);
         getServer().getPluginManager().registerEvents(bankGuis, this);
         getServer().getPluginManager().registerEvents(baltopGuis, this);
 
         guiRefreshTask = getServer().getScheduler().runTaskTimer(this, bankGuis::refreshOpenGuis, 10L, 10L);
-        getLogger().info("SpongeKits enabled. Balances are stored in balances.yml.");
+        getLogger().info("SpongeKits enabled. Balances are stored in balances.yml and settings in config.yml.");
     }
 
     @Override

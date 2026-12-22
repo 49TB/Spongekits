@@ -1,11 +1,12 @@
 package net.spongekits.command;
 
-import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.spongekits.baltop.BaltopGuiManager;
 import net.spongekits.bank.BankGuiManager;
+import net.spongekits.config.PluginConfig;
 import net.spongekits.economy.EconomyManager;
-import net.spongekits.util.Text;
+import net.spongekits.util.NumberUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
@@ -19,27 +20,26 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * Handles {@code /sponge <bank|bal|pay|baltop|give|set>} and its tab completion.
+ * Handles {@code /sponge <bank|bal|pay|baltop|give|set|reload>} and its tab completion.
  */
 public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
     public static final String PERMISSION_USE = "sponge.use";
     public static final String PERMISSION_ADMIN = "sponge.admin";
 
-    private static final Component NO_PERMISSION =
-            Text.parse("<red>You do not have permission to use this command.</red>");
-    private static final List<String> PAY_AMOUNTS = List.of("1", "10", "64", "100");
-    private static final List<String> GIVE_AMOUNTS = List.of("1", "10", "64", "100");
-    private static final List<String> SET_AMOUNTS = List.of("0", "1", "10", "64", "100");
+    private static final List<String> AMOUNT_SUGGESTIONS = List.of("100", "1k", "10k", "100k", "1m");
 
     private final EconomyManager economy;
     private final BankGuiManager bankGuis;
     private final BaltopGuiManager baltopGuis;
+    private final PluginConfig config;
 
-    public SpongeCommand(EconomyManager economy, BankGuiManager bankGuis, BaltopGuiManager baltopGuis) {
+    public SpongeCommand(EconomyManager economy, BankGuiManager bankGuis, BaltopGuiManager baltopGuis,
+                         PluginConfig config) {
         this.economy = economy;
         this.bankGuis = bankGuis;
         this.baltopGuis = baltopGuis;
+        this.config = config;
     }
 
     @Override
@@ -55,7 +55,8 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             case "baltop" -> handleBaltop(sender, args);
             case "give" -> handleGive(sender, args);
             case "set" -> handleSet(sender, args);
-            default -> sender.sendMessage(Text.parse("<red>Unknown subcommand. Use <white>/sponge</white> for help.</red>"));
+            case "reload" -> handleReload(sender, args);
+            default -> config.send(sender, "unknown-subcommand");
         }
         return true;
     }
@@ -72,6 +73,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             }
             if (sender.hasPermission(PERMISSION_ADMIN)) {
                 options.add("give");
+                options.add("reload");
                 options.add("set");
             }
             return filter(options, args[0]);
@@ -87,16 +89,11 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         }
 
         if (args.length == 3) {
-            if (subcommand.equals("pay") && sender.hasPermission(PERMISSION_USE)) {
-                return filter(PAY_AMOUNTS, args[2]);
-            }
-            if (sender.hasPermission(PERMISSION_ADMIN)) {
-                if (subcommand.equals("give")) {
-                    return filter(GIVE_AMOUNTS, args[2]);
-                }
-                if (subcommand.equals("set")) {
-                    return filter(SET_AMOUNTS, args[2]);
-                }
+            boolean allowed = (subcommand.equals("pay") && sender.hasPermission(PERMISSION_USE))
+                    || ((subcommand.equals("give") || subcommand.equals("set"))
+                    && sender.hasPermission(PERMISSION_ADMIN));
+            if (allowed) {
+                return filter(AMOUNT_SUGGESTIONS, args[2]);
             }
         }
         return List.of();
@@ -106,15 +103,15 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
     private void handleBank(CommandSender sender, String[] args) {
         if (!sender.hasPermission(PERMISSION_USE)) {
-            sender.sendMessage(NO_PERMISSION);
+            config.send(sender, "no-permission");
             return;
         }
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(Text.parse("<red>Only players can open the bank.</red>"));
+            config.send(sender, "player-only");
             return;
         }
         if (args.length != 1) {
-            sendUsage(player, "/sponge bank");
+            sendUsage(player, "bank");
             return;
         }
         bankGuis.open(player);
@@ -122,22 +119,20 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
     private void handleBalance(CommandSender sender, String[] args) {
         if (!sender.hasPermission(PERMISSION_USE)) {
-            sender.sendMessage(NO_PERMISSION);
+            config.send(sender, "no-permission");
             return;
         }
         if (args.length == 1) {
             if (!(sender instanceof Player player)) {
-                sender.sendMessage(Text.parse("<red>Only players can check their own balance. Use <white>/sponge bal <player></white> from the console.</red>"));
+                config.send(sender, "player-only");
                 return;
             }
             long balance = economy.getBalance(player.getUniqueId());
-            player.sendMessage(Text.parse("<#555555>| <gray>Your balance: <#FFE090><balance> <unit>",
-                    Placeholder.unparsed("balance", Text.amount(balance)),
-                    Placeholder.unparsed("unit", Text.unit(balance))));
+            config.send(player, "bal-self", balanceResolvers(balance));
             return;
         }
         if (args.length != 2) {
-            sendUsage(sender, "/sponge bal [player]");
+            sendUsage(sender, "bal");
             return;
         }
 
@@ -152,23 +147,20 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         if (displayName == null || displayName.isEmpty()) {
             displayName = targetName;
         }
-        sender.sendMessage(Text.parse("<#555555>| <gray><player> has <#FFE090><balance> <unit>.",
-                Placeholder.unparsed("player", displayName),
-                Placeholder.unparsed("balance", Text.amount(balance)),
-                Placeholder.unparsed("unit", Text.unit(balance))));
+        config.send(sender, "bal-other", withPlayer(displayName, balanceResolvers(balance)));
     }
 
     private void handlePay(CommandSender sender, String[] args) {
         if (!sender.hasPermission(PERMISSION_USE)) {
-            sender.sendMessage(NO_PERMISSION);
+            config.send(sender, "no-permission");
             return;
         }
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(Text.parse("<red>Only players can pay other players.</red>"));
+            config.send(sender, "player-only");
             return;
         }
         if (args.length != 3) {
-            sendUsage(player, "/sponge pay <player> <amount>");
+            sendUsage(player, "pay");
             return;
         }
         Target target = resolveTarget(player, args[1]);
@@ -176,19 +168,17 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (target.uuid().equals(player.getUniqueId())) {
-            player.sendMessage(Text.parse("<red>You cannot pay yourself.</red>"));
+            config.send(player, "cannot-pay-self");
             return;
         }
-        Long amount = parsePayAmount(player, args[2]);
+        Long amount = parseAmount(player, args[2], 1L);
         if (amount == null) {
             return;
         }
 
         long balance = economy.getBalance(player.getUniqueId());
         if (balance < amount) {
-            player.sendMessage(Text.parse("<red>You do not have enough coins. You have <balance> <unit>.</red>",
-                    Placeholder.unparsed("balance", Text.amount(balance)),
-                    Placeholder.unparsed("unit", Text.unit(balance))));
+            config.send(player, "not-enough-coins", balanceResolvers(balance));
             return;
         }
         if (economy.getBalance(target.uuid()) > EconomyManager.MAX_BALANCE - amount) {
@@ -197,37 +187,30 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         }
         // transfer() checks both accounts again and moves the coins in one atomic step.
         if (!economy.transfer(player.getUniqueId(), target.uuid(), amount)) {
-            player.sendMessage(Text.parse("<red>Your payment could not be completed. Please try again.</red>"));
+            config.send(player, "pay-failed");
             return;
         }
 
-        String amountText = Text.amount(amount);
-        String unitText = Text.unit(amount);
         long remaining = economy.getBalance(player.getUniqueId());
-        player.sendMessage(Text.parse("<#FFE090>You paid <amount> <unit> to <player>. <dark_gray>|</dark_gray> <gray>Balance: <#FFE090><balance> <unit>",
-                Placeholder.unparsed("amount", amountText),
-                Placeholder.unparsed("unit", unitText),
-                Placeholder.unparsed("player", target.name()),
-                Placeholder.unparsed("balance", Text.amount(remaining))));
+        config.send(player, "pay-sent", transactionResolvers(target.name(), amount, remaining));
         if (target.online() != null && !target.online().equals(player)) {
-            target.online().sendMessage(Text.parse("<#FFE090>You received <amount> <unit> from <player>.",
-                    Placeholder.unparsed("amount", amountText),
-                    Placeholder.unparsed("unit", unitText),
-                    Placeholder.unparsed("player", player.getName())));
+            long targetBalance = economy.getBalance(target.uuid());
+            config.send(target.online(), "pay-received",
+                    transactionResolvers(player.getName(), amount, targetBalance));
         }
     }
 
     private void handleBaltop(CommandSender sender, String[] args) {
         if (!sender.hasPermission(PERMISSION_USE)) {
-            sender.sendMessage(NO_PERMISSION);
+            config.send(sender, "no-permission");
             return;
         }
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(Text.parse("<red>Only players can open the leaderboard.</red>"));
+            config.send(sender, "player-only");
             return;
         }
         if (args.length != 1) {
-            sendUsage(player, "/sponge baltop");
+            sendUsage(player, "baltop");
             return;
         }
         baltopGuis.open(player);
@@ -235,11 +218,11 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
     private void handleGive(CommandSender sender, String[] args) {
         if (!sender.hasPermission(PERMISSION_ADMIN)) {
-            sender.sendMessage(NO_PERMISSION);
+            config.send(sender, "no-permission");
             return;
         }
         if (args.length != 3) {
-            sendUsage(sender, "/sponge give <player> <amount>");
+            sendUsage(sender, "give");
             return;
         }
         Target target = resolveTarget(sender, args[1]);
@@ -261,25 +244,21 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             return;
         }
 
-        Component confirmation = Text.parse("<#FFE090>Gave <amount> <unit> to <player>.",
-                Placeholder.unparsed("amount", Text.amount(amount)),
-                Placeholder.unparsed("unit", Text.unit(amount)),
-                Placeholder.unparsed("player", target.name()));
-        sender.sendMessage(confirmation);
+        long newBalance = economy.getBalance(target.uuid());
+        config.send(sender, "admin-give", transactionResolvers(target.name(), amount, newBalance));
         if (target.online() != null && !target.online().equals(sender)) {
-            target.online().sendMessage(Text.parse("<#FFE090>You received <amount> <unit> from an admin.",
-                    Placeholder.unparsed("amount", Text.amount(amount)),
-                    Placeholder.unparsed("unit", Text.unit(amount))));
+            config.send(target.online(), "admin-give-received",
+                    transactionResolvers(sender.getName(), amount, newBalance));
         }
     }
 
     private void handleSet(CommandSender sender, String[] args) {
         if (!sender.hasPermission(PERMISSION_ADMIN)) {
-            sender.sendMessage(NO_PERMISSION);
+            config.send(sender, "no-permission");
             return;
         }
         if (args.length != 3) {
-            sendUsage(sender, "/sponge set <player> <amount>");
+            sendUsage(sender, "set");
             return;
         }
         Target target = resolveTarget(sender, args[1]);
@@ -295,15 +274,30 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             return;
         }
 
-        sender.sendMessage(Text.parse("<#FFE090>Set <player>'s balance to <balance> <unit>.",
-                Placeholder.unparsed("player", target.name()),
-                Placeholder.unparsed("balance", Text.amount(amount)),
-                Placeholder.unparsed("unit", Text.unit(amount))));
+        long newBalance = economy.getBalance(target.uuid());
+        config.send(sender, "admin-set", transactionResolvers(target.name(), amount, newBalance));
         if (target.online() != null && !target.online().equals(sender)) {
-            target.online().sendMessage(Text.parse("<#FFE090>An admin set your balance to <balance> <unit>.",
-                    Placeholder.unparsed("balance", Text.amount(amount)),
-                    Placeholder.unparsed("unit", Text.unit(amount))));
+            config.send(target.online(), "admin-set-received",
+                    transactionResolvers(target.name(), amount, newBalance));
         }
+    }
+
+    private void handleReload(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(PERMISSION_ADMIN)) {
+            config.send(sender, "no-permission");
+            return;
+        }
+        if (args.length != 1) {
+            sendUsage(sender, "reload");
+            return;
+        }
+        if (!config.reload()) {
+            config.send(sender, "reload-failed");
+            return;
+        }
+        bankGuis.refreshOpenGuis();
+        baltopGuis.reloadOpenGuis();
+        config.send(sender, "reload-success");
     }
 
     // ------------------------------------------------------------------ helpers
@@ -312,42 +306,44 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         boolean use = sender.hasPermission(PERMISSION_USE);
         boolean admin = sender.hasPermission(PERMISSION_ADMIN);
         if (!use && !admin) {
-            sender.sendMessage(NO_PERMISSION);
+            config.send(sender, "no-permission");
             return;
         }
-        sender.sendMessage(Text.parse("<gradient:#FFE090:#FFC326><bold>SpongeKits</bold></gradient> <dark_gray>|</dark_gray> <gray>Coin Economy</gray>"));
+        config.sendRaw(sender, "help.header");
         if (use) {
-            sendHelpLine(sender, "/sponge bank", "Open the bank menu.");
-            sendHelpLine(sender, "/sponge bal [player]", "Check a coin balance.");
-            sendHelpLine(sender, "/sponge pay <player> <amount>", "Send coins to another player.");
-            sendHelpLine(sender, "/sponge baltop", "Open the richest players menu.");
+            sendHelpLine(sender, "bank");
+            sendHelpLine(sender, "bal");
+            sendHelpLine(sender, "pay");
+            sendHelpLine(sender, "baltop");
         }
         if (admin) {
-            sendHelpLine(sender, "/sponge give <player> <amount>", "Give coins to a player.");
-            sendHelpLine(sender, "/sponge set <player> <amount>", "Set a player's balance.");
+            sendHelpLine(sender, "give");
+            sendHelpLine(sender, "set");
+            sendHelpLine(sender, "reload");
         }
     }
 
-    private static void sendHelpLine(CommandSender sender, String usage, String description) {
-        sender.sendMessage(Text.parse("<#555555>| <white><usage></white> <dark_gray>-</dark_gray> <gray><description></gray>",
-                Placeholder.unparsed("usage", usage),
-                Placeholder.unparsed("description", description)));
+    private void sendHelpLine(CommandSender sender, String key) {
+        config.sendRaw(sender, "help.line",
+                Placeholder.unparsed("usage", config.string("help." + key + ".usage")),
+                Placeholder.unparsed("description", config.string("help." + key + ".description")));
     }
 
-    private static void sendUsage(CommandSender sender, String usage) {
-        sender.sendMessage(Text.parse("<red>Usage: <white><usage></white></red>",
-                Placeholder.unparsed("usage", usage)));
+    private void sendUsage(CommandSender sender, String key) {
+        config.send(sender, "usage",
+                Placeholder.unparsed("usage", config.string("usage-text." + key)));
     }
 
-    private static void sendUnknownPlayer(CommandSender sender, String name) {
-        sender.sendMessage(Text.parse("<red>Player <white><player></white> was not found. They must join the server once first.</red>",
-                Placeholder.unparsed("player", name)));
+    private void sendUnknownPlayer(CommandSender sender, String name) {
+        config.send(sender, "player-not-found", Placeholder.unparsed("player", name));
     }
 
-    private static void sendLimitReached(CommandSender sender, String playerName) {
-        sender.sendMessage(Text.parse("<red>That would push <white><player></white>'s balance above the maximum of <white><max></white> coins.</red>",
+    private void sendLimitReached(CommandSender sender, String playerName) {
+        config.send(sender, "limit-reached",
                 Placeholder.unparsed("player", playerName),
-                Placeholder.unparsed("max", Text.amount(EconomyManager.MAX_BALANCE))));
+                Placeholder.unparsed("max", config.format(EconomyManager.MAX_BALANCE)),
+                Placeholder.unparsed("raw_max", config.raw(EconomyManager.MAX_BALANCE)),
+                Placeholder.unparsed("unit", config.unit(EconomyManager.MAX_BALANCE)));
     }
 
     private Target resolveTarget(CommandSender sender, String name) {
@@ -368,51 +364,66 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     }
 
     /**
-     * Parses a whole-number amount. Sends a clean error and returns {@code null} when the input
-     * is not a number or is out of range.
+     * Parses an amount with {@link NumberUtil#parseAmount(String)} and checks the allowed range.
+     * Sends the configured {@code invalid-amount} message and returns {@code null} on failure.
      */
-    private static Long parseAmount(CommandSender sender, String raw, long minimum) {
+    private Long parseAmount(CommandSender sender, String raw, long minimum) {
         long value;
         try {
-            value = Long.parseLong(raw);
+            value = NumberUtil.parseAmount(raw);
         } catch (NumberFormatException e) {
-            sender.sendMessage(Text.parse("<red><input> is not a valid whole number.</red>",
-                    Placeholder.unparsed("input", raw)));
+            sendInvalidAmount(sender, raw, minimum, e.getMessage());
             return null;
         }
         if (value < minimum || value > EconomyManager.MAX_BALANCE) {
-            sender.sendMessage(Text.parse("<red>Amount must be between <min> and <max>.</red>",
-                    Placeholder.unparsed("min", Text.amount(minimum)),
-                    Placeholder.unparsed("max", Text.amount(EconomyManager.MAX_BALANCE))));
+            sendInvalidAmount(sender, raw, minimum, "out of range");
             return null;
         }
         return value;
     }
 
-    /**
-     * Parses a payment amount. Sends a clean error and returns {@code null} when the input is
-     * not a number, is zero or negative, or is above the maximum balance.
-     */
-    private static Long parsePayAmount(CommandSender sender, String raw) {
-        long value;
-        try {
-            value = Long.parseLong(raw);
-        } catch (NumberFormatException e) {
-            sender.sendMessage(Text.parse("<red><input> is not a valid whole number. Use a number like <white>10</white> or <white>64</white>.</red>",
-                    Placeholder.unparsed("input", raw)));
-            return null;
-        }
-        if (value <= 0L) {
-            sender.sendMessage(Text.parse("<red>Amount must be a positive whole number.</red>"));
-            return null;
-        }
-        if (value > EconomyManager.MAX_BALANCE) {
-            sender.sendMessage(Text.parse("<red>Amount must be between <min> and <max>.</red>",
-                    Placeholder.unparsed("min", Text.amount(1L)),
-                    Placeholder.unparsed("max", Text.amount(EconomyManager.MAX_BALANCE))));
-            return null;
-        }
-        return value;
+    private void sendInvalidAmount(CommandSender sender, String raw, long minimum, String reason) {
+        config.send(sender, "invalid-amount",
+                Placeholder.unparsed("input", raw),
+                Placeholder.unparsed("min", config.format(minimum)),
+                Placeholder.unparsed("raw_min", Long.toString(minimum)),
+                Placeholder.unparsed("max", config.format(EconomyManager.MAX_BALANCE)),
+                Placeholder.unparsed("raw_max", config.raw(EconomyManager.MAX_BALANCE)),
+                Placeholder.unparsed("reason", reason == null ? "invalid" : reason));
+    }
+
+    private TagResolver[] balanceResolvers(long balance) {
+        return new TagResolver[]{
+                Placeholder.unparsed("balance", config.formatBalance(balance)),
+                Placeholder.unparsed("raw_balance", config.raw(balance)),
+                Placeholder.unparsed("unit", config.unit(balance)),
+                Placeholder.unparsed("unit_title", config.unitTitle(balance)),
+                Placeholder.unparsed("balance_unit", config.unit(balance)),
+                Placeholder.unparsed("balance_unit_title", config.unitTitle(balance))
+        };
+    }
+
+    private static TagResolver[] withPlayer(String playerName, TagResolver[] base) {
+        TagResolver[] resolvers = new TagResolver[base.length + 1];
+        resolvers[0] = Placeholder.unparsed("player", playerName);
+        System.arraycopy(base, 0, resolvers, 1, base.length);
+        return resolvers;
+    }
+
+    private TagResolver[] transactionResolvers(String playerName, long amount, long balance) {
+        List<TagResolver> resolvers = new ArrayList<>();
+        resolvers.add(Placeholder.unparsed("player", playerName));
+        resolvers.add(Placeholder.unparsed("amount", config.format(amount)));
+        resolvers.add(Placeholder.unparsed("raw_amount", config.raw(amount)));
+        resolvers.add(Placeholder.unparsed("unit", config.unit(amount)));
+        resolvers.add(Placeholder.unparsed("unit_title", config.unitTitle(amount)));
+        resolvers.add(Placeholder.unparsed("amount_unit", config.unit(amount)));
+        resolvers.add(Placeholder.unparsed("amount_unit_title", config.unitTitle(amount)));
+        resolvers.add(Placeholder.unparsed("balance", config.format(balance)));
+        resolvers.add(Placeholder.unparsed("raw_balance", config.raw(balance)));
+        resolvers.add(Placeholder.unparsed("balance_unit", config.unit(balance)));
+        resolvers.add(Placeholder.unparsed("balance_unit_title", config.unitTitle(balance)));
+        return resolvers.toArray(TagResolver[]::new);
     }
 
     private static List<String> filter(List<String> options, String prefix) {

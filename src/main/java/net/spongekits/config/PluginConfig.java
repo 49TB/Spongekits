@@ -1,0 +1,207 @@
+package net.spongekits.config;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.spongekits.util.NumberFormatMode;
+import net.spongekits.util.NumberUtil;
+import net.spongekits.util.Text;
+import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.logging.Level;
+
+/**
+ * Holds every text template and number format setting from {@code config.yml}.
+ *
+ * <p>All text is parsed through {@link Text}, so MiniMessage tags, legacy color codes
+ * ({@code &a}) and legacy hex colors ({@code &#RRGGBB}) work in every message.</p>
+ */
+public final class PluginConfig {
+
+    /** Places that can have their own number format override. */
+    public enum FormatContext {
+        GENERAL,
+        BALANCE,
+        BALTOP
+    }
+
+    private final Plugin plugin;
+    private final YamlConfiguration defaults = new YamlConfiguration();
+    private YamlConfiguration config = new YamlConfiguration();
+    private NumberFormatMode globalMode = NumberFormatMode.SHORT;
+    private NumberFormatMode balanceMode = NumberFormatMode.SHORT;
+    private NumberFormatMode baltopMode = NumberFormatMode.SHORT;
+    private int shortDecimals = 2;
+    private Component prefix = Component.empty();
+
+    public PluginConfig(Plugin plugin) {
+        this.plugin = plugin;
+        loadBundledDefaults();
+        this.config.setDefaults(defaults);
+        applySettings();
+    }
+
+    private void loadBundledDefaults() {
+        try (InputStream in = plugin.getResource("config.yml")) {
+            if (in == null) {
+                return;
+            }
+            try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+                defaults.load(reader);
+            }
+        } catch (IOException | InvalidConfigurationException e) {
+            plugin.getLogger().log(Level.SEVERE, "Could not read the bundled default config.yml", e);
+        }
+    }
+
+    /**
+     * Reads {@code config.yml} again. On failure the previous settings stay active.
+     *
+     * @return {@code true} when the new file was loaded
+     */
+    public boolean reload() {
+        File file = new File(plugin.getDataFolder(), "config.yml");
+        YamlConfiguration loaded = new YamlConfiguration();
+        try {
+            loaded.load(file);
+        } catch (IOException | InvalidConfigurationException e) {
+            plugin.getLogger().log(Level.SEVERE, "Could not load config.yml. Keeping the previous settings.", e);
+            return false;
+        }
+        loaded.setDefaults(defaults);
+        this.config = loaded;
+        applySettings();
+        return true;
+    }
+
+    private void applySettings() {
+        globalMode = parseMode(config.getString("number-format.mode"), NumberFormatMode.SHORT,
+                "number-format.mode", false);
+        shortDecimals = clamp(config.getInt("number-format.short-decimals", 2), 0, 4);
+        balanceMode = parseMode(config.getString("number-format.balance-mode"), globalMode,
+                "number-format.balance-mode", true);
+        baltopMode = parseMode(config.getString("number-format.baltop-mode"), globalMode,
+                "number-format.baltop-mode", true);
+        String prefixText = config.getString("prefix", "");
+        prefix = (prefixText == null || prefixText.isEmpty()) ? Component.empty() : Text.parse(prefixText);
+    }
+
+    private NumberFormatMode parseMode(String raw, NumberFormatMode fallback, String path, boolean allowDefault) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        if (allowDefault && upper.equals("DEFAULT")) {
+            return fallback;
+        }
+        return switch (upper) {
+            case "SHORT" -> NumberFormatMode.SHORT;
+            case "COMMAS" -> NumberFormatMode.COMMAS;
+            default -> {
+                plugin.getLogger().warning("Unknown value '" + raw + "' for " + path + ". Using " + fallback + ".");
+                yield fallback;
+            }
+        };
+    }
+
+    private static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    // ------------------------------------------------------------------ text access
+
+    public String string(String path) {
+        String value = config.getString(path);
+        return value == null ? "" : value;
+    }
+
+    public List<String> stringList(String path) {
+        List<String> value = config.getStringList(path);
+        return value == null ? List.of() : value;
+    }
+
+    public Component component(String path, TagResolver... resolvers) {
+        return Text.parse(string(path), resolvers);
+    }
+
+    public Component itemComponent(String path, TagResolver... resolvers) {
+        return Text.parseItem(string(path), resolvers);
+    }
+
+    public List<Component> itemLore(String path, TagResolver... resolvers) {
+        List<String> lines = stringList(path);
+        List<Component> lore = new ArrayList<>(lines.size());
+        for (String line : lines) {
+            lore.add(Text.parseItem(line, resolvers));
+        }
+        return lore;
+    }
+
+    public void send(CommandSender sender, String path, TagResolver... resolvers) {
+        sender.sendMessage(prefix.append(component(path, resolvers)));
+    }
+
+    public void sendRaw(CommandSender sender, String path, TagResolver... resolvers) {
+        sender.sendMessage(component(path, resolvers));
+    }
+
+    public void sendActionBar(Player player, String path, TagResolver... resolvers) {
+        player.sendActionBar(component(path, resolvers));
+    }
+
+    // ------------------------------------------------------------------ number and unit formatting
+
+    public String format(long value) {
+        return format(value, FormatContext.GENERAL);
+    }
+
+    public String format(long value, FormatContext context) {
+        NumberFormatMode mode = switch (context) {
+            case BALANCE -> balanceMode;
+            case BALTOP -> baltopMode;
+            case GENERAL -> globalMode;
+        };
+        return NumberUtil.format(value, mode, shortDecimals);
+    }
+
+    public String formatBalance(long value) {
+        return format(value, FormatContext.BALANCE);
+    }
+
+    public String formatBaltop(long value) {
+        return format(value, FormatContext.BALTOP);
+    }
+
+    /** Exact number with thousands separators, independent of the display mode. */
+    public String raw(long value) {
+        return NumberUtil.formatCommas(value);
+    }
+
+    public String unit(long value) {
+        String configured = string(value == 1L ? "currency.singular" : "currency.plural");
+        if (configured.isBlank()) {
+            return value == 1L ? "coin" : "coins";
+        }
+        return configured;
+    }
+
+    public String unitTitle(long value) {
+        String configured = string(value == 1L ? "currency.title-singular" : "currency.title-plural");
+        if (configured.isBlank()) {
+            return value == 1L ? "Coin" : "Coins";
+        }
+        return configured;
+    }
+}

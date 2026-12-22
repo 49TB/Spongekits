@@ -14,7 +14,14 @@ can be withdrawn as tagged items and deposited back, and every player kill in Pv
 - **Bank GUI** (`/sponge bank`): live balance display, withdraw and deposit buttons, all protected
   against item theft and duplication.
 - **Player payments** (`/sponge pay <player> <amount>`): send virtual coins to an online or
-  previously joined offline player in one atomic step.
+  previously joined offline player in one atomic step. Amounts accept shorthand such as
+  `10k`, `1.5m`, `2b` and `1t`, and comma numbers such as `1,000`.
+- **Flexible number formatting**: display numbers in `SHORT` mode (`1.5K`, `250K`, `9.96B`,
+  `1.2T`) or `COMMAS` mode (`1,500`, `250,000`, `9,960,000,000`), with optional per-place
+  overrides for balances and the leaderboard.
+- **Full config (`config.yml`)**: change every message, prefix, GUI title, item name, lore line,
+  button status and number setting. MiniMessage tags, legacy `&` codes and `&#RRGGBB` hex colors
+  all work. Run `/sponge reload` to apply edits without restarting the server.
 - **Animated leaderboard** (`/sponge baltop`): a paginated chest menu with the richest players on
   player heads, filled in with a short pop-in animation, page arrows and sound effects.
 - **Physical coins**: withdrawn coins are `GOLD_NUGGET` items with a custom name, lore and a hidden
@@ -49,17 +56,23 @@ can be withdrawn as tagged items and deposited back, and every player kill in Pv
 | `/sponge pay <player> <amount>` | Sends virtual coins to another player. | `sponge.use` |
 | `/sponge baltop` | Opens the animated leaderboard menu. | `sponge.use` |
 | `/sponge give <player> <amount>` | Adds coins to a player's balance (admin helper). | `sponge.admin` |
-| `/sponge set <player> <amount>` | Sets a player's balance exactly (admin helper). | `sponge.admin` |
+| `/sponge set <player> <amount>` | Sets a player's balance exactly (admin helper). `0` is allowed. | `sponge.admin` |
+| `/sponge reload` | Reloads `config.yml` live without a restart. | `sponge.admin` |
 
-Tab completion suggests subcommands, known player names and common amounts according to the
-sender's permissions.
+Amount arguments accept plain numbers (`1000`), comma numbers (`1,000`), and case-insensitive
+suffixes: `k` = thousand, `m` = million, `b` = billion, `t` = trillion (`10k`, `1.5m`, `2b`,
+`9.96b`, `1t`). Negative numbers, `NaN`, `Infinity`, overflow and non-zero values under 1 coin
+(such as `0.5`) are rejected. Fractional remainders are truncated.
+
+Tab completion suggests subcommands, known player names and amount examples (`100`, `1k`,
+`10k`, `100k`, `1m`) according to the sender's permissions.
 
 ### Permissions
 
 | Permission | Default | Description |
 | --- | --- | --- |
 | `sponge.use` | Everyone | Use `/sponge bank`, `/sponge bal`, `/sponge pay` and `/sponge baltop`. |
-| `sponge.admin` | Operators | Use `/sponge give` and `/sponge set`. Includes `sponge.use`. |
+| `sponge.admin` | Operators | Use `/sponge give`, `/sponge set` and `/sponge reload`. Includes `sponge.use`. |
 
 ## Bank GUI
 
@@ -90,8 +103,9 @@ Row 3:  [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ] [ ]
 
 - Only players can use it, and the target can be any online player or any player who has joined
   the server before (the same lookup as `/sponge bal <player>`).
-- Paying yourself, unknown players, non-numbers, zero, negative amounts and amounts above your
-  balance are rejected with a clear message.
+- Paying yourself, unknown players, invalid amounts (including `NaN`, `Infinity`, overflow,
+  zero, negatives and sub-1 decimals like `0.5`), and amounts above your balance are rejected
+  with a clear message.
 - The coins leave your balance and reach the target's balance in one atomic step, and both sides
   are saved asynchronously. The sender always gets a confirmation with the new balance; an online
   target also gets a message about the coins they received.
@@ -107,8 +121,8 @@ Row 6:   [Prev] [ ] [ ] [ ] [Page X / Y] [ ] [ ] [ ] [Next]
 
 - **Ranked heads (slots 0-44):** the top 45 players per page, sorted from the highest balance to
   the lowest. Page 1 shows ranks `#1` to `#45`, page 2 shows `#46` to `#90`, and so on. Each head
-  shows `<PlayerName> (#<Rank>)` and a lore line `Balance: <formatted balance>` with thousands
-  separators (for example `1,250`).
+  shows `<PlayerName> (#<Rank>)` and a lore line `Balance: <formatted balance>` using the
+  configured number format (default `SHORT`, for example `1.5K`; switch to `COMMAS` for `1,500`).
 - **Fill animation:** heads pop in 3 at a time, one tick apart, so a full page fills in about
   0.75 seconds. Each tick plays a soft item-pickup sound whose pitch rises from `0.8` to `1.6` as
   the page fills up. The animation task is cancelled immediately when the menu closes or the page
@@ -130,7 +144,8 @@ Row 6:   [Prev] [ ] [ ] [ ] [Page X / Y] [ ] [ ] [ ] [Next]
 
 ## Physical Coin Item
 
-Withdrawn coins are `GOLD_NUGGET` items with this exact text (no italics, MiniMessage hex colors):
+Withdrawn coins are `GOLD_NUGGET` items. Their name and lore come from `coin-item.name` and
+`coin-item.lore` in `config.yml`. The defaults are (no italics, legacy hex colors):
 
 - **Display name:** `ᴄᴏɪɴ` with a gradient from `#FFE090` to `#FFC326`
   (`&#FFE090ᴄ&#FFD66Dᴏ&#FFCD49ɪ&#FFC326ɴ`)
@@ -160,6 +175,35 @@ from `/give` or another tool) has no tag and is rejected by the bank.
   coin is in the crafter.
 - **Anvils:** `PrepareAnvilEvent` removes the result whenever either input slot holds a coin, which
   covers renaming, combining and using a coin as the rename payment.
+
+## Configuration
+
+On first start the plugin creates `plugins/SpongeKits/config.yml`, a commented file with every
+user-facing text and number setting:
+
+- **General and economy messages:** `prefix`, `no-permission`, `player-only`, `player-not-found`,
+  `invalid-amount`, `not-enough-coins`, `cannot-pay-self`, `reload-success`, `kill-reward`,
+  `bal-self`, `bal-other`, `pay-sent`, `pay-received`, `admin-give`, `admin-set`, plus the help page
+  and command usage strings.
+- **Physical coin:** `coin-item.name` and `coin-item.lore`.
+- **Bank GUI:** title, balance item, all eight withdraw/deposit button names and lore lines, button
+  status texts and action bar messages.
+- **Baltop GUI:** title, player head name and lore, previous/next page buttons, page info item and
+  summary lines, and the fallback name for accounts without a known player name.
+- **Number format:** `number-format.mode` (`SHORT` or `COMMAS`), `number-format.short-decimals`
+  (0-4, trailing zeros are always removed), `number-format.balance-mode` and
+  `number-format.baltop-mode` (each `DEFAULT`, `SHORT` or `COMMAS`).
+
+Colors can be written as MiniMessage (`<#FFE090>`, `<gradient:#FFE090:#FFC326>`, `<bold>`), legacy
+codes (`&a`, `&l`, `&8`) or legacy hex (`&#RRGGBB`); both styles can be mixed in one string.
+Placeholders use braces, for example `{player}`, `{amount}`, `{balance}`, `{raw_amount}`,
+`{raw_balance}`, `{unit}`, `{unit_title}`, `{status}`, `{rank}`, `{page}` and `{max_page}`.
+`{raw_*}` values are exact numbers with commas, independent of the display mode.
+
+Edit the file, then run `/sponge reload` in game or from the console (requires `sponge.admin`).
+Changes apply immediately to messages, new items, open bank menus and open leaderboard menus.
+If the new file has a YAML error, the reload fails with a clear message and the previous settings
+stay active; the error is written to the server console.
 
 ## Storage
 
