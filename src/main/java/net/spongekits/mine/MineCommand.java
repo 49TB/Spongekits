@@ -1,6 +1,7 @@
 package net.spongekits.mine;
 
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.spongekits.command.SpongeCommand;
 import net.spongekits.config.PluginConfig;
 import org.bukkit.Location;
@@ -19,7 +20,7 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
- * Handles {@code /sponge mine <wand|create|set|timer|reset|delete|list>} and its tab
+ * Handles {@code /sponge mine <wand|create|set|timer|reset|permission|delete|list>} and its tab
  * completion. Every subcommand requires {@code sponge.admin}.
  */
 public final class MineCommand {
@@ -27,7 +28,7 @@ public final class MineCommand {
     private static final Pattern PERCENT_PATTERN = Pattern.compile("\\d+(?:\\.\\d+)?");
     private static final BigDecimal HUNDRED = new BigDecimal("100");
     private static final List<String> SUBCOMMANDS = List.of(
-            "wand", "create", "set", "timer", "reset", "delete", "list");
+            "wand", "create", "set", "timer", "reset", "permission", "delete", "list");
     private static final List<String> TIME_SUGGESTIONS = List.of(
             "30s", "1m", "5m", "10m", "15m", "30m", "1h", "1h30m", "6h", "1d");
     private static final List<String> PERCENT_SUGGESTIONS = List.of(
@@ -69,6 +70,7 @@ public final class MineCommand {
             case "set" -> handleSet(sender, args);
             case "timer" -> handleTimer(sender, args);
             case "reset" -> handleReset(sender, args);
+            case "permission" -> handlePermission(sender, args);
             case "delete", "remove" -> handleDelete(sender, args);
             case "list" -> handleList(sender, args);
             default -> sendUsage(sender, "mine");
@@ -85,9 +87,25 @@ public final class MineCommand {
         String sub = args[1].toLowerCase(Locale.ROOT);
         if (args.length == 3) {
             return switch (sub) {
-                case "set", "timer", "reset", "delete", "remove" -> filter(mines.names(), args[2]);
+                case "set", "timer", "reset", "permission", "delete", "remove" -> filter(mines.names(), args[2]);
                 default -> List.of();
             };
+        }
+        if (sub.equals("permission") && args.length == 4) {
+            List<String> options = new ArrayList<>();
+            options.add("none");
+            Mine mine = mines.get(args[2]);
+            if (mine != null) {
+                String current = mine.permission();
+                if (!current.isEmpty()) {
+                    options.add(current);
+                }
+                String defaultNode = Mine.defaultPermission(mine.name());
+                if (!options.contains(defaultNode)) {
+                    options.add(defaultNode);
+                }
+            }
+            return filter(options, args[3]);
         }
         if (sub.equals("set") && args.length >= 4) {
             int last = args.length - 1;
@@ -276,6 +294,35 @@ public final class MineCommand {
         config.send(sender, "mine.messages.reset-started", mines.statusResolvers(mine));
     }
 
+    private void handlePermission(CommandSender sender, String[] args) {
+        if (args.length != 3 && args.length != 4) {
+            sendUsage(sender, "mine-permission");
+            return;
+        }
+        Mine mine = requireMine(sender, args[2]);
+        if (mine == null) {
+            return;
+        }
+        if (args.length == 3) {
+            config.send(sender, "mine.messages.permission-info", permissionResolvers(mine));
+            return;
+        }
+        String permission = Mine.normalizePermission(args[3]);
+        if (permission == null) {
+            config.send(sender, "mine.messages.invalid-permission", Placeholder.unparsed("input", args[3]));
+            return;
+        }
+        mines.setPermission(mine, permission);
+        config.send(sender, "mine-permission-updated", permissionResolvers(mine));
+    }
+
+    private TagResolver[] permissionResolvers(Mine mine) {
+        return new TagResolver[]{
+                Placeholder.unparsed("mine", mine.name()),
+                Placeholder.unparsed("permission", mine.permissionText(config.minePermissionNone()))
+        };
+    }
+
     private void handleDelete(CommandSender sender, String[] args) {
         if (args.length != 3) {
             sendUsage(sender, "mine-delete");
@@ -315,7 +362,8 @@ public final class MineCommand {
                     Placeholder.unparsed("time", hasTimer ? config.formatMineCountdown(remaining) : config.mineNoTimer()),
                     Placeholder.unparsed("seconds", Long.toString(remaining)),
                     Placeholder.unparsed("timer_seconds", Long.toString(interval)),
-                    Placeholder.unparsed("percent", Integer.toString(mine.percentFilled())));
+                    Placeholder.unparsed("percent", Integer.toString(mine.percentFilled())),
+                    Placeholder.unparsed("permission", mine.permissionText(config.minePermissionNone())));
         }
     }
 

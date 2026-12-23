@@ -3,9 +3,12 @@ package net.spongekits.mine;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.entity.Player;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * One cuboidal mine: its region, block composition, reset timer and live reset state.
@@ -18,6 +21,13 @@ public final class Mine {
 
     /** Hard upper limit for a mine volume, independent of the configurable limit. */
     public static final int MAX_VOLUME_LIMIT = 16_000_000;
+
+    /** Permission that always allows mining in every mine. */
+    public static final String PERMISSION_ADMIN = "sponge.admin";
+    /** Wildcard permission that always allows mining in every mine. */
+    public static final String PERMISSION_ALL = "sponge.mine.*";
+    // Node characters; '*' is accepted so wildcard nodes such as "sponge.mine.*" are valid.
+    private static final Pattern PERMISSION_PATTERN = Pattern.compile("[a-z0-9_.*-]{1,64}");
 
     /** One block type and its weight in percent. */
     public record BlockWeight(Material material, double percent) {
@@ -45,6 +55,7 @@ public final class Mine {
     private final int maxY;
     private final int maxZ;
 
+    private volatile String permission;
     private volatile List<BlockWeight> composition = List.of();
     private volatile long timerSeconds;
     private volatile long nextResetAt;
@@ -58,6 +69,7 @@ public final class Mine {
     public Mine(String name, String worldName, int x1, int y1, int z1, int x2, int y2, int z2) {
         this.name = name;
         this.worldName = worldName;
+        this.permission = defaultPermission(name);
         this.minX = Math.min(x1, x2);
         this.minY = Math.min(y1, y2);
         this.minZ = Math.min(z1, z2);
@@ -109,6 +121,63 @@ public final class Mine {
         } catch (ArithmeticException e) {
             return Integer.MAX_VALUE;
         }
+    }
+
+    // ------------------------------------------------------------------ permission
+
+    /** Required permission node, or an empty string when every player may mine here. */
+    public String permission() {
+        return permission;
+    }
+
+    /**
+     * Sets the required permission after normalizing it. Returns {@code false} and keeps the
+     * old node when the input is not a valid node.
+     */
+    public boolean setPermission(String input) {
+        String node = normalizePermission(input);
+        if (node == null) {
+            return false;
+        }
+        this.permission = node;
+        return true;
+    }
+
+    /** Permission text for messages and the mine list, with a fallback when no permission is required. */
+    public String permissionText(String noPermissionFallback) {
+        String node = permission;
+        return node.isEmpty() ? noPermissionFallback : node;
+    }
+
+    /** True when the player may break blocks in this mine. */
+    public boolean canMine(Player player) {
+        String node = permission;
+        if (node.isEmpty()) {
+            return true;
+        }
+        return player != null && (player.hasPermission(PERMISSION_ADMIN)
+                || player.hasPermission(PERMISSION_ALL)
+                || player.hasPermission(node));
+    }
+
+    /** Default permission node of a mine: {@code sponge.mine.<name>}. */
+    public static String defaultPermission(String name) {
+        return "sponge.mine." + name;
+    }
+
+    /**
+     * Normalizes a permission node (trimmed and lowercase). Returns an empty string for
+     * {@code none} (no permission required), or {@code null} when the input is not a valid node.
+     */
+    public static String normalizePermission(String input) {
+        if (input == null) {
+            return null;
+        }
+        String node = input.trim().toLowerCase(Locale.ROOT);
+        if (node.isEmpty() || node.equals("none")) {
+            return "";
+        }
+        return PERMISSION_PATTERN.matcher(node).matches() ? node : null;
     }
 
     /** Checks whether a block position lies inside this mine in the given world. */

@@ -548,4 +548,14 @@ public final class PluginConfig {
     public String mineNoBlocks() {
         return string("mine.messages.list.no-blocks", "not set");
     }
+
+    /** Seconds between "no permission" chat messages for the same player, clamped to 0-3600. */
+    public int minePermissionMessageCooldown() {
+        return clamp(getInt("mine.permission.message-cooldown", 3), 0, 3600);
+    }
+
+    /** Text used for {@code {permission}} when a mine has no required permission. */
+    public String minePermissionNone() {
+        return string("mine.permission.none-text", "none");
+    }
 }

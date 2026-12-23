@@ -67,6 +67,12 @@ leaderboard-invalid-stat: "<red>Unknown stat <white>{input}</white>. Use <white>
 usage: "<red>Usage: <white>{usage}</white></red>"
 limit-reached: "<red>That would push <white>{player}</white>'s balance above the maximum of <white>{max}</white> coins.</red>"
 pay-failed: "<red>Your payment could not be completed. Please try again.</red>"
+# Sent when a player tries to break a block in a mine without its required permission.
+# Placeholders: {mine}, {permission}
+mine-no-permission: "<red>You do not have permission to mine in <gold>{mine}</gold>!</red>"
+# Sent by /sponge mine permission <name> <permission|none> after the permission changes.
+# Placeholders: {mine}, {permission}
+mine-permission-updated: "<green>Required permission for mine <white>{mine}</white> is now <white>{permission}</white>.</green>"
 # Text inserted into {reason} of the "invalid-amount" message.
 invalid-amount-reasons:
   missing: "amount is missing"
@@ -95,12 +101,13 @@ usage-text:
   baltop: "/sponge baltop"
   leaderboard: "/sponge leaderboard <kills|deaths|baltop|playtime>"
   ranks: "/sponge ranks"
-  mine: "/sponge mine <wand|create|set|timer|reset|delete|list>"
+  mine: "/sponge mine <wand|create|set|timer|reset|permission|delete|list>"
   mine-wand: "/sponge mine wand"
   mine-create: "/sponge mine create <name>"
   mine-set: "/sponge mine set <name> <block> <percent> [block] [percent] ..."
   mine-timer: "/sponge mine timer <name> <time>"
   mine-reset: "/sponge mine reset <name>"
+  mine-permission: "/sponge mine permission <name> [permission|none]"
   mine-delete: "/sponge mine delete <name>"
   mine-list: "/sponge mine list"
   hologram: "/sponge leaderboard hologram <summon|list|move|tphere|scale|remove>"
@@ -142,8 +149,8 @@ help:
     usage: "/sponge set <player> <amount>"
     description: "Set a player's balance."
   mine:
-    usage: "/sponge mine <wand|create|set|timer|reset|delete|list>"
-    description: "Create, fill, time, reset and list regenerating mines."
+    usage: "/sponge mine <wand|create|set|timer|reset|permission|delete|list>"
+    description: "Create, fill, time, reset, protect and list regenerating mines."
   hologram:
     usage: "/sponge leaderboard hologram summon|list|move|tphere|scale|remove"
     description: "Summon, move, scale, list and remove leaderboard holograms."
@@ -682,6 +689,15 @@ mine:
     teleport-players: true
     # Send the reset broadcast below when a mine reset starts.
     broadcast-enabled: true
+  # Per-mine mining permission. Each mine stores its own node in mines.yml ("permission");
+  # new mines get "sponge.mine.<name>". Players with sponge.admin or sponge.mine.* can
+  # always mine. Set a mine to "none" (empty) with /sponge mine permission <name> none to
+  # let every player mine there.
+  permission:
+    # Seconds between "no permission" chat messages for the same player (0 = every attempt).
+    message-cooldown: 3
+    # Text shown for {permission} in messages and /sponge mine list when no permission is required.
+    none-text: "none"
   # Text formats for countdowns and intervals.
   formats:
     # Countdown (%sponge_mine_<name>_time% and {time}):
@@ -733,10 +749,16 @@ mine:
     no-composition: "<red>Mine <white>{mine}</white> has no blocks yet. Use <white>/sponge mine set {mine} <block> <percent> ...</white> first.</red>"
     world-missing: "<red>Mine <white>{mine}</white> is in world <white>{world}</white>, which is not loaded right now. The reset will run when the world loads.</red>"
     reset-started: "<green>Mine <white>{mine}</white> is resetting <white>{blocks}</white> blocks.</green>"
+    # Sent by /sponge mine permission <name> when checking a mine's required permission.
+    # Placeholders: {mine}, {permission}
+    permission-info: "<gray>Mine <white>{mine}</white> requires permission <white>{permission}</white>.</gray>"
+    # Sent by /sponge mine permission <name> <node> when the node is not valid.
+    invalid-permission: "<red><white>{input}</white> is not a valid permission node. Use letters, numbers, dots, dashes, underscores or asterisks, or <white>none</white>.</red>"
     deleted: "<yellow>Mine <white>{mine}</white> was deleted and its timer was stopped.</yellow>"
     list:
       header: "<gradient:#FFE090:#FFC326><bold>Mines</bold></gradient> <dark_gray>({count})</dark_gray>"
       empty: "<gray>No mines are configured yet. Use <white>/sponge mine wand</white> to select the first mine.</gray>"
-      # {blocks} is the block composition; {interval} and {time} show the no-timer text when no timer is set.
-      entry: "<#555555>| <white>{mine}</white> <dark_gray>-</dark_gray> <gray>World: <white>{world}</white> <dark_gray>|</dark_gray> <gray>Blocks: <white>{blocks}</white> <dark_gray>|</dark_gray> <gray>Interval: <white>{interval}</white> <dark_gray>|</dark_gray> <gray>Next reset: <white>{time}</white> <dark_gray>|</dark_gray> <gray>Fill: <white>{percent}%</white></gray>"
+      # {blocks} is the block composition; {permission} shows "mine.permission.none-text" when no
+      # permission is required; {interval} and {time} show the no-timer text when no timer is set.
+      entry: "<#555555>| <white>{mine}</white> <dark_gray>-</dark_gray> <gray>World: <white>{world}</white> <dark_gray>|</dark_gray> <gray>Blocks: <white>{blocks}</white> <dark_gray>|</dark_gray> <gray>Interval: <white>{interval}</white> <dark_gray>|</dark_gray> <gray>Next reset: <white>{time}</white> <dark_gray>|</dark_gray> <gray>Fill: <white>{percent}%</white> <dark_gray>|</dark_gray> <gray>Permission: <white>{permission}</white></gray>"
       no-blocks: "not set"

@@ -69,6 +69,8 @@ public final class MineManager {
     private final NamespacedKey wandKey;
     private final Map<String, Mine> mines = new ConcurrentHashMap<>();
     private final Map<UUID, Selection> selections = new HashMap<>();
+    private final Map<UUID, Long> permissionMessageAt = new HashMap<>();
+    private boolean permissionFieldMissing;
     private BukkitTask tickerTask;
 
     public MineManager(Plugin plugin, PluginConfig config) {
@@ -92,6 +94,9 @@ public final class MineManager {
             mines.putAll(loaded);
         }
         restoreRuntimeState();
+        if (permissionFieldMissing) {
+            save();
+        }
         scheduleTicker();
     }
 
@@ -108,6 +113,7 @@ public final class MineManager {
             cancelJob(mine);
         }
         selections.clear();
+        permissionMessageAt.clear();
         if (!mines.isEmpty() || Files.exists(file)) {
             save();
         }
@@ -130,6 +136,9 @@ public final class MineManager {
         mines.clear();
         mines.putAll(loaded);
         restoreRuntimeState();
+        if (permissionFieldMissing) {
+            save();
+        }
         scheduleTicker();
         return true;
     }
@@ -269,6 +278,56 @@ public final class MineManager {
         mine.setTimerSeconds(seconds);
         mine.setNextResetAt(System.currentTimeMillis() + seconds * 1000L);
         save();
+    }
+
+    /** Saves a new permission node for a mine. An empty node means every player may mine there. */
+    public void setPermission(Mine mine, String permission) {
+        mine.setPermission(permission);
+        save();
+    }
+
+    /**
+     * Returns the mine (sorted by name, first match) that contains the block and whose required
+     * permission the player does not have, or {@code null} when the block is not inside a mine or
+     * the player may mine there.
+     */
+    public Mine deniedMine(Player player, Block block) {
+        if (player == null || block == null || mines.isEmpty()) {
+            return null;
+        }
+        World world = block.getWorld();
+        int x = block.getX();
+        int y = block.getY();
+        int z = block.getZ();
+        Mine denied = null;
+        for (Mine mine : mines.values()) {
+            if (mine.contains(world, x, y, z) && !mine.canMine(player)
+                    && (denied == null || mine.name().compareTo(denied.name()) < 0)) {
+                denied = mine;
+            }
+        }
+        return denied;
+    }
+
+    /** Sends the configured no-permission message, rate-limited per player by the configured cooldown. */
+    public void notifyPermissionDenied(Player player, Mine mine) {
+        long now = System.currentTimeMillis();
+        long cooldownMillis = config.minePermissionMessageCooldown() * 1000L;
+        if (cooldownMillis > 0L) {
+            Long last = permissionMessageAt.get(player.getUniqueId());
+            if (last != null && now - last < cooldownMillis) {
+                return;
+            }
+        }
+        permissionMessageAt.put(player.getUniqueId(), now);
+        config.send(player, "mine-no-permission",
+                Placeholder.unparsed("mine", mine.name()),
+                Placeholder.unparsed("permission", mine.permissionText(config.minePermissionNone())));
+    }
+
+    /** Clears the no-permission message cooldown of a player who left the server. */
+    public void clearPermissionMessageCooldown(UUID playerId) {
+        permissionMessageAt.remove(playerId);
     }
 
     /** Stops the timer and removes the mine from {@code mines.yml}. */
@@ -754,6 +813,7 @@ public final class MineManager {
 
     private Map<String, Mine> readMinesFile(boolean quarantineOnError) {
         Map<String, Mine> loaded = new LinkedHashMap<>();
+        permissionFieldMissing = false;
         if (!Files.exists(file)) {
             return loaded;
         }
@@ -847,6 +907,16 @@ public final class MineManager {
             }
             mine.setComposition(blocks);
             mine.setFilled(!blocks.isEmpty());
+            if (section.contains("permission")) {
+                Object rawPermission = section.get("permission");
+                if (!(rawPermission instanceof String text) || !mine.setPermission(text)) {
+                    logger.warning("Mine '" + rawKey + "' in mines.yml has an invalid permission, so its default node '"
+                            + mine.permission() + "' is used.");
+                    permissionFieldMissing = true;
+                }
+            } else {
+                permissionFieldMissing = true;
+            }
             loaded.put(name, mine);
         }
         return loaded;
@@ -860,6 +930,7 @@ public final class MineManager {
             for (Mine mine : sorted) {
                 String path = "mines." + mine.name() + ".";
                 yaml.set(path + "world", mine.worldName());
+                yaml.set(path + "permission", mine.permission());
                 yaml.set(path + "min-x", mine.minX());
                 yaml.set(path + "min-y", mine.minY());
                 yaml.set(path + "min-z", mine.minZ());

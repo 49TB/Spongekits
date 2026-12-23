@@ -15,8 +15,9 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 
 /**
- * Handles Mine Wand clicks, protects the wand from breaking blocks and tracks blocks that
- * players or explosions remove from a mine.
+ * Handles Mine Wand clicks, protects the wand from breaking blocks, blocks players without
+ * a mine's permission from mining there and tracks blocks that players or explosions remove
+ * from a mine.
  */
 public final class MineListener implements Listener {
 
@@ -61,6 +62,22 @@ public final class MineListener implements Listener {
         }
     }
 
+    /**
+     * Cancels breaking blocks inside a mine when the player lacks that mine's permission
+     * ({@code sponge.mine.<name>} by default). Runs at the lowest priority so the block is
+     * protected before the server or other plugins change the world.
+     */
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onMinePermission(BlockBreakEvent event) {
+        Player player = event.getPlayer();
+        Mine denied = mines.deniedMine(player, event.getBlock());
+        if (denied == null) {
+            return;
+        }
+        event.setCancelled(true);
+        mines.notifyPermissionDenied(player, denied);
+    }
+
     /** Counts blocks mined by players so the percent placeholder follows mining progress. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
@@ -86,5 +103,6 @@ public final class MineListener implements Listener {
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         mines.clearSelection(event.getPlayer().getUniqueId());
+        mines.clearPermissionMessageCooldown(event.getPlayer().getUniqueId());
     }
 }
