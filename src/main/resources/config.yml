@@ -67,12 +67,6 @@ leaderboard-invalid-stat: "<red>Unknown stat <white>{input}</white>. Use <white>
 usage: "<red>Usage: <white>{usage}</white></red>"
 limit-reached: "<red>That would push <white>{player}</white>'s balance above the maximum of <white>{max}</white> coins.</red>"
 pay-failed: "<red>Your payment could not be completed. Please try again.</red>"
-# Sent when a player tries to break a block in a mine without its required permission.
-# Placeholders: {mine}, {permission}
-mine-no-permission: "<red>You do not have permission to mine in <gold>{mine}</gold>!</red>"
-# Sent by /sponge mine permission <name> <permission|none> after the permission changes.
-# Placeholders: {mine}, {permission}
-mine-permission-updated: "<green>Required permission for mine <white>{mine}</white> is now <white>{permission}</white>.</green>"
 # Text inserted into {reason} of the "invalid-amount" message.
 invalid-amount-reasons:
   missing: "amount is missing"
@@ -94,6 +88,7 @@ shop-inventory-full-dropped: "<#FFE090>You bought <white>{item}</white> <gray>x{
 shop-purchase-failed: "<red>Your purchase could not be completed. Please try again.</red>"
 
 # Command usage strings. They are inserted into the "usage" message and the help page.
+# The mine subcommand usage strings stay below; the /sponge mine help lines live under "mines.help".
 usage-text:
   bank: "/sponge bank"
   bal: "/sponge bal [player]"
@@ -101,7 +96,6 @@ usage-text:
   baltop: "/sponge baltop"
   leaderboard: "/sponge leaderboard <kills|deaths|baltop|playtime>"
   ranks: "/sponge ranks"
-  mine: "/sponge mine <wand|create|set|timer|reset|permission|delete|list>"
   mine-wand: "/sponge mine wand"
   mine-create: "/sponge mine create <name>"
   mine-set: "/sponge mine set <name> <block> <percent> [block] [percent] ..."
@@ -345,8 +339,26 @@ leaderboard-stats:
 # ------------------------------------------------------------
 # Every stat uses the same 6-row menu: slots 0-44 show ranked player heads,
 # slot 45 is the previous page arrow, slot 49 is the page info and slot 53 is
-# the next page arrow. Heads fill in three at a time with a rising pop sound.
+# the next page arrow. Heads fade in one at a time with a rising pop sound;
+# speed, sound and pitch are set under "animation" below.
 leaderboard-gui:
+  # Player-head fade-in animation. One head is placed every "ticks-per-head"
+  # ticks (20 ticks = 1 second), so the default of 2 shows one head every 0.1 s
+  # and fills a full 45-head page in about 4.5 seconds.
+  animation:
+    # false shows every head at once without a sound.
+    enabled: true
+    # Ticks between heads: 1 = fast, 2 = default (0.1 s), 3-4 = slower.
+    ticks-per-head: 2
+    # Sound played for every head: a Bukkit Sound name such as ENTITY_ITEM_PICKUP
+    # or a namespaced sound key such as entity.item.pickup. Unknown names fall
+    # back to ENTITY_ITEM_PICKUP with a console warning.
+    sound: "ENTITY_ITEM_PICKUP"
+    # Sound volume (0.0 - 1.0).
+    volume: 0.35
+    # Pitch of the first head and of the last head; pitch rises between them.
+    start-pitch: 0.8
+    end-pitch: 1.6
   # Shared placeholders: {player} (viewer), {page}, {max_page}, {total_pages},
   # {stat} (baltop, kills, deaths, playtime), {stat_label}, {stat_color}, {your_label}.
   # Name shown for an account with no known player name.
@@ -503,9 +515,9 @@ leaderboard-hologram:
 #   %sponge_top_<stat>_<rank>_raw%    exact stat value at that rank
 #
 # Mine placeholders (<name> = mine name from /sponge mine create):
-#   %sponge_mine_<name>_time%      remaining countdown (format: "mine.formats.countdown")
+#   %sponge_mine_<name>_time%      remaining countdown (format: "mines.formats.countdown")
 #   %sponge_mine_<name>_seconds%   remaining seconds until the next reset
-#   %sponge_mine_<name>_interval%  total reset interval (format: "mine.formats.interval")
+#   %sponge_mine_<name>_interval%  total reset interval (format: "mines.formats.interval")
 #   %sponge_mine_<name>_percent%   how full the mine is, from 0 to 100
 placeholders:
   # Shown by %sponge_top_<stat>_<rank>_name% when that rank is empty.
@@ -668,7 +680,9 @@ ranks-gui:
 # Mines are saved in mines.yml. The wand selects the two corners of a cuboidal
 # mine, and every reset rebuilds the mine from the configured block percentages.
 # Blocks are placed in small batches each tick so large mines never freeze the server.
-mine:
+# Every mine message and the wand name/lore are configured in this section. The
+# configured prefix is added to chat messages, but not to list lines or help lines.
+mines:
   # Item given by /sponge mine wand. The item carries the persistent data tag
   # "sponge_mine_wand", so normal hoes never select blocks.
   wand:
@@ -687,8 +701,24 @@ mine:
     max-volume: 1000000
     # Teleport players inside the mine to the top (maxY + 1) before blocks are placed.
     teleport-players: true
-    # Send the reset broadcast below when a mine reset starts.
-    broadcast-enabled: true
+  # Reset announcements.
+  # Send reset-broadcast when a mine reset starts:
+  #   true  -> send it to every online player (reset-radius 0) or to nearby players (reset-radius > 0)
+  #   false -> do not broadcast reset announcements (the action bar for moved players still shows)
+  broadcast-reset: true
+  # Who receives reset-broadcast:
+  #   0  -> every online player in every world (global broadcast)
+  #   >0 -> only players within this many blocks of the mine region and players inside it
+  reset-radius: 0
+  # Chat broadcast sent when a mine reset starts (controlled by "broadcast-reset" and "reset-radius").
+  # Placeholders: {mine}, {world}, {blocks}, {raw_blocks}, {volume}, {raw_volume}, {players}, {interval}, {time}, {seconds}
+  reset-broadcast: "<#FFE090><bold>MINE RESET</bold> <dark_gray>»</dark_gray> <gray>Mine <white>{mine}</white> is regenerating.</gray>"
+  # Message sent to the admin who runs /sponge mine reset <name>.
+  # Placeholders: {mine}, {world}, {blocks}, {raw_blocks}, {volume}, {raw_volume}, {players}, {top_y}, {interval}, {time}, {seconds}
+  reset-manual: "<green>Mine <white>{mine}</white> is resetting <white>{blocks}</white> blocks.</green>"
+  # Action bar sent to each player moved to the top of the mine.
+  # Placeholders: {player}, {mine}, {world}, {blocks}, {raw_blocks}, {volume}, {raw_volume}, {players}, {top_y}, {x}, {y}, {z}, {interval}, {time}, {seconds}
+  reset-actionbar: "<#FFE090><bold>MINE RESET</bold> <dark_gray>»</dark_gray> <gray>You were moved to the top of mine <white>{mine}</white>.</gray>"
   # Per-mine mining permission. Each mine stores its own node in mines.yml ("permission");
   # new mines get "sponge.mine.<name>". Players with sponge.admin or sponge.mine.* can
   # always mine. Set a mine to "none" (empty) with /sponge mine permission <name> none to
@@ -717,48 +747,59 @@ mine:
   # Fallback text for mine placeholders and messages when a mine has no timer.
   placeholders:
     no-timer: "--:--"
-  # Announcements sent when a mine reset starts.
-  reset:
-    # Chat broadcast sent to every online player (turn off with broadcast-enabled above).
-    # Placeholders: {mine}, {world}, {blocks}, {raw_blocks}, {players}, {interval}, {time}
-    broadcast: "<#FFE090><bold>MINE RESET</bold> <dark_gray>»</dark_gray> <gray>Mine <white>{mine}</white> is regenerating.</gray>"
-    # Action bar sent to each player moved to the top of the mine.
-    # Placeholders: {player}, {mine}, {world}, {blocks}, {raw_blocks}, {players}, {top_y}, {x}, {y}, {z}, {interval}, {time}
-    actionbar: "<#FFE090><bold>MINE RESET</bold> <dark_gray>»</dark_gray> <gray>You were moved to the top of mine <white>{mine}</white>.</gray>"
   # Mine command messages (the configured prefix is added in chat).
-  messages:
-    wand-given: "<green>You received the Mine Wand. Left-click a block to set position 1 and right-click a block to set position 2.</green>"
-    # Position messages: {x}, {y}, {z}, {world}. The "-set" versions also have {volume} and {raw_volume}.
-    pos1-set: "<green>Position 1 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Selected volume: <white>{volume}</white> blocks.</green>"
-    pos1-set-first: "<green>Position 1 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Right-click a block to set position 2.</green>"
-    pos2-set: "<green>Position 2 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Selected volume: <white>{volume}</white> blocks.</green>"
-    pos2-set-first: "<green>Position 2 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Left-click a block to set position 1.</green>"
-    selection-missing: "<red>Set both positions with the Mine Wand first. Use <white>/sponge mine wand</white>, left-click a block for position 1 and right-click a block for position 2.</red>"
-    selection-world-mismatch: "<red>Position 1 and position 2 must be in the same world.</red>"
-    invalid-name: "<red><white>{input}</white> is not a valid mine name. Use 1 to 32 letters, numbers, underscores or hyphens.</red>"
-    already-exists: "<red>A mine named <white>{mine}</white> already exists.</red>"
-    not-found: "<red>Mine <white>{mine}</white> was not found.</red>"
-    volume-too-large: "<red>That selection has <white>{volume}</white> blocks, which is more than the maximum of <white>{max}</white> blocks per mine.</red>"
-    created: "<green>Mine <white>{mine}</white> created in <white>{world}</white> with <white>{volume}</white> blocks. Next, set its blocks with <white>/sponge mine set {mine} <block> <percent> ...</white></green>"
-    invalid-material: "<red><white>{input}</white> is not a valid placeable block. Use block names like <white>COAL_ORE</white>, <white>DIAMOND_ORE</white> or <white>STONE</white>.</red>"
-    invalid-percent: "<red><white>{input}</white> is not a valid percentage. Use a positive number like <white>99.5</white> or <white>0.5</white>.</red>"
-    percent-sum: "<red>The block percentages must add up to 100, but they add up to <white>{sum}</white>.</red>"
-    composition-set: "<green>Mine <white>{mine}</white> blocks saved: <white>{blocks}</white>. The mine is filling now.</green>"
-    invalid-time: "<red><white>{input}</white> is not a valid time. Use forms like <white>30s</white>, <white>5m</white>, <white>10m</white>, <white>1h</white> or <white>1m30s</white>.</red>"
-    timer-set: "<green>Mine <white>{mine}</white> now resets every <white>{interval}</white>. Next reset in <white>{time}</white>.</green>"
-    no-composition: "<red>Mine <white>{mine}</white> has no blocks yet. Use <white>/sponge mine set {mine} <block> <percent> ...</white> first.</red>"
-    world-missing: "<red>Mine <white>{mine}</white> is in world <white>{world}</white>, which is not loaded right now. The reset will run when the world loads.</red>"
-    reset-started: "<green>Mine <white>{mine}</white> is resetting <white>{blocks}</white> blocks.</green>"
-    # Sent by /sponge mine permission <name> when checking a mine's required permission.
-    # Placeholders: {mine}, {permission}
-    permission-info: "<gray>Mine <white>{mine}</white> requires permission <white>{permission}</white>.</gray>"
-    # Sent by /sponge mine permission <name> <node> when the node is not valid.
-    invalid-permission: "<red><white>{input}</white> is not a valid permission node. Use letters, numbers, dots, dashes, underscores or asterisks, or <white>none</white>.</red>"
-    deleted: "<yellow>Mine <white>{mine}</white> was deleted and its timer was stopped.</yellow>"
-    list:
-      header: "<gradient:#FFE090:#FFC326><bold>Mines</bold></gradient> <dark_gray>({count})</dark_gray>"
-      empty: "<gray>No mines are configured yet. Use <white>/sponge mine wand</white> to select the first mine.</gray>"
-      # {blocks} is the block composition; {permission} shows "mine.permission.none-text" when no
-      # permission is required; {interval} and {time} show the no-timer text when no timer is set.
-      entry: "<#555555>| <white>{mine}</white> <dark_gray>-</dark_gray> <gray>World: <white>{world}</white> <dark_gray>|</dark_gray> <gray>Blocks: <white>{blocks}</white> <dark_gray>|</dark_gray> <gray>Interval: <white>{interval}</white> <dark_gray>|</dark_gray> <gray>Next reset: <white>{time}</white> <dark_gray>|</dark_gray> <gray>Fill: <white>{percent}%</white> <dark_gray>|</dark_gray> <gray>Permission: <white>{permission}</white></gray>"
-      no-blocks: "not set"
+  wand-given: "<green>You received the Mine Wand. Left-click a block to set position 1 and right-click a block to set position 2.</green>"
+  # Position messages: {x}, {y}, {z}, {world}. "pos1-set" and "pos2-set" also have {volume} and {raw_volume}.
+  pos1-set: "<green>Position 1 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Selected volume: <white>{volume}</white> blocks.</green>"
+  pos1-set-first: "<green>Position 1 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Right-click a block to set position 2.</green>"
+  pos2-set: "<green>Position 2 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Selected volume: <white>{volume}</white> blocks.</green>"
+  pos2-set-first: "<green>Position 2 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Left-click a block to set position 1.</green>"
+  no-selection: "<red>Set both positions with the Mine Wand first. Use <white>/sponge mine wand</white>, left-click a block for position 1 and right-click a block for position 2.</red>"
+  different-worlds: "<red>Position 1 and position 2 must be in the same world.</red>"
+  invalid-name: "<red><white>{input}</white> is not a valid mine name. Use 1 to 32 letters, numbers, underscores or hyphens.</red>"
+  already-exists: "<red>A mine named <white>{mine}</white> already exists.</red>"
+  not-found: "<red>Mine <white>{mine}</white> was not found.</red>"
+  volume-too-large: "<red>That selection has <white>{volume}</white> blocks, which is more than the maximum of <white>{max}</white> blocks per mine.</red>"
+  created: "<green>Mine <white>{mine}</white> created in <white>{world}</white> with <white>{volume}</white> blocks. Next, set its blocks with <white>/sponge mine set {mine} <block> <percent> ...</white></green>"
+  # {block} and {input} both contain the rejected block name.
+  invalid-block: "<red><white>{block}</white> is not a valid placeable block. Use block names like <white>COAL_ORE</white>, <white>DIAMOND_ORE</white> or <white>STONE</white>.</red>"
+  # {percentage} and {input} both contain the rejected percentage.
+  invalid-percentage: "<red><white>{percentage}</white> is not a valid percentage. Use a positive number like <white>99.5</white> or <white>0.5</white>.</red>"
+  percent-sum: "<red>The block percentages must add up to 100, but they add up to <white>{sum}</white>.</red>"
+  blocks-set: "<green>Mine <white>{mine}</white> blocks saved: <white>{blocks}</white>. The mine is filling now.</green>"
+  invalid-time: "<red><white>{input}</white> is not a valid time. Use forms like <white>30s</white>, <white>5m</white>, <white>10m</white>, <white>1h</white> or <white>1m30s</white>.</red>"
+  timer-set: "<green>Mine <white>{mine}</white> now resets every <white>{interval}</white>. Next reset in <white>{time}</white>.</green>"
+  no-composition: "<red>Mine <white>{mine}</white> has no blocks yet. Use <white>/sponge mine set {mine} <block> <percent> ...</white> first.</red>"
+  world-missing: "<red>Mine <white>{mine}</white> is in world <white>{world}</white>, which is not loaded right now. The reset will run when the world loads.</red>"
+  # Sent by /sponge mine permission <name> when checking a mine's required permission.
+  # Placeholders: {mine}, {permission}
+  permission-info: "<gray>Mine <white>{mine}</white> requires permission <white>{permission}</white>.</gray>"
+  # Sent by /sponge mine permission <name> <permission|none> after the permission changes.
+  # Placeholders: {mine}, {permission}
+  permission-updated: "<green>Required permission for mine <white>{mine}</white> is now <white>{permission}</white>.</green>"
+  # Sent by /sponge mine permission <name> <node> when the node is not valid.
+  invalid-permission: "<red><white>{input}</white> is not a valid permission node. Use letters, numbers, dots, dashes, underscores or asterisks, or <white>none</white>.</red>"
+  # Sent when a player tries to break a block in a mine without its required permission.
+  # Placeholders: {mine}, {permission}, {player}
+  no-permission: "<red>You do not have permission to mine in <gold>{mine}</gold>!</red>"
+  deleted: "<yellow>Mine <white>{mine}</white> was deleted and its timer was stopped.</yellow>"
+  # /sponge mine list output (the prefix is not added).
+  # list-header: {count}. list-entry: {mine}, {world}, {blocks}, {volume}, {raw_volume}, {interval}, {time},
+  # {seconds}, {timer_seconds}, {percent}, {permission}.
+  list-header: "<gradient:#FFE090:#FFC326><bold>Mines</bold></gradient> <dark_gray>({count})</dark_gray>"
+  list-empty: "<gray>No mines are configured yet. Use <white>/sponge mine wand</white> to select the first mine.</gray>"
+  list-entry: "<#555555>| <white>{mine}</white> <dark_gray>-</dark_gray> <gray>World: <white>{world}</white> <dark_gray>|</dark_gray> <gray>Blocks: <white>{blocks}</white> <dark_gray>|</dark_gray> <gray>Interval: <white>{interval}</white> <dark_gray>|</dark_gray> <gray>Next reset: <white>{time}</white> <dark_gray>|</dark_gray> <gray>Fill: <white>{percent}%</white> <dark_gray>|</dark_gray> <gray>Permission: <white>{permission}</white></gray>"
+  # Text for {blocks} in /sponge mine list when a mine has no blocks set.
+  list-no-blocks: "not set"
+  # Help lines shown by /sponge mine without a subcommand (and for an unknown subcommand).
+  # The configured prefix is not added.
+  help:
+    - "<gradient:#FFE090:#FFC326><bold>Mines</bold></gradient> <dark_gray>|</dark_gray> <gray>Commands:</gray>"
+    - "<#555555>| <white>/sponge mine wand</white> <dark_gray>-</dark_gray> <gray>Get the Mine Wand (left-click position 1, right-click position 2).</gray>"
+    - "<#555555>| <white>/sponge mine create <name></white> <dark_gray>-</dark_gray> <gray>Save the selected cuboid as a mine.</gray>"
+    - "<#555555>| <white>/sponge mine set <name> <block> <percent> ...</white> <dark_gray>-</dark_gray> <gray>Set the block composition (percentages add up to 100).</gray>"
+    - "<#555555>| <white>/sponge mine timer <name> <time></white> <dark_gray>-</dark_gray> <gray>Set the reset interval (30s, 5m, 1h30m, ...).</gray>"
+    - "<#555555>| <white>/sponge mine reset <name></white> <dark_gray>-</dark_gray> <gray>Reset the mine now.</gray>"
+    - "<#555555>| <white>/sponge mine permission <name> [permission|none]</white> <dark_gray>-</dark_gray> <gray>Show or change the mine's required permission.</gray>"
+    - "<#555555>| <white>/sponge mine delete <name></white> <dark_gray>-</dark_gray> <gray>Stop the timer and delete the mine.</gray>"
+    - "<#555555>| <white>/sponge mine list</white> <dark_gray>-</dark_gray> <gray>List every mine.</gray>"

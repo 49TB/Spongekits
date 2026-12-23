@@ -10,7 +10,6 @@ import net.spongekits.stats.StatEntry;
 import net.spongekits.stats.StatType;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -50,14 +49,6 @@ public final class LeaderboardGui implements InventoryHolder {
     public static final int EMPTY_SLOT = 22;
     /** Next page button, last slot of the bottom navigation row. */
     public static final int NEXT_SLOT = 53;
-
-    /** Heads placed per animation tick: 3 per tick fills 45 slots in 15 ticks (about 0.75 s). */
-    private static final int HEADS_PER_TICK = 3;
-    private static final long ANIMATION_DELAY_TICKS = 1L;
-    private static final long ANIMATION_PERIOD_TICKS = 1L;
-    private static final float POP_VOLUME = 0.4f;
-    private static final float POP_MIN_PITCH = 0.8f;
-    private static final float POP_MAX_PITCH = 1.6f;
 
     private final Plugin plugin;
     private final Player owner;
@@ -159,8 +150,16 @@ public final class LeaderboardGui implements InventoryHolder {
             owner.openInventory(inventory);
         }
         if (!closed && !pageEntries.isEmpty()) {
-            animationTask = Bukkit.getScheduler().runTaskTimer(plugin, this::animateTick,
-                    ANIMATION_DELAY_TICKS, ANIMATION_PERIOD_TICKS);
+            if (config.leaderboardAnimationEnabled()) {
+                long ticksPerHead = config.leaderboardAnimationTicksPerHead();
+                animationTask = Bukkit.getScheduler().runTaskTimer(plugin, this::animateTick,
+                        ticksPerHead, ticksPerHead);
+            } else {
+                while (shownEntries < pageEntries.size()) {
+                    placeEntry(shownEntries);
+                    shownEntries++;
+                }
+            }
         }
     }
 
@@ -237,17 +236,22 @@ public final class LeaderboardGui implements InventoryHolder {
             cancelAnimation();
             return;
         }
-        int placedThisTick = 0;
-        while (placedThisTick < HEADS_PER_TICK && shownEntries < pageEntries.size()) {
-            placeEntry(shownEntries);
-            shownEntries++;
-            placedThisTick++;
+        if (shownEntries >= pageEntries.size()) {
+            cancelAnimation();
+            return;
         }
-        if (placedThisTick > 0) {
-            // One soft pop per tick, with the pitch rising as the page fills up.
-            float progress = (float) shownEntries / (float) pageEntries.size();
-            float pitch = POP_MIN_PITCH + (POP_MAX_PITCH - POP_MIN_PITCH) * progress;
-            owner.playSound(owner.getLocation(), Sound.ENTITY_ITEM_PICKUP, POP_VOLUME, pitch);
+        // Place exactly one head per animation tick (ticks-per-head is the task period).
+        placeEntry(shownEntries);
+        shownEntries++;
+        float volume = config.leaderboardAnimationVolume();
+        float startPitch = config.leaderboardAnimationStartPitch();
+        float endPitch = config.leaderboardAnimationEndPitch();
+        if (volume > 0.0f) {
+            float progress = pageEntries.size() <= 1
+                    ? 1.0f
+                    : (float) (shownEntries - 1) / (float) (pageEntries.size() - 1);
+            float pitch = startPitch + (endPitch - startPitch) * progress;
+            owner.playSound(owner.getLocation(), config.leaderboardAnimationSound(), volume, pitch);
         }
         if (shownEntries >= pageEntries.size()) {
             cancelAnimation();

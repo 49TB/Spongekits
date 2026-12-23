@@ -1,5 +1,5 @@
 name: SpongeKits
-version: '1.7.1'
+version: '1.7.2'
 main: net.spongekits.SpongeKitsPlugin
 api-version: '1.21.11'
 authors:

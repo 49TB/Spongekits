@@ -77,8 +77,8 @@ is editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also p
 
 ## Download
 
-- **Direct jar (recommended):** open the [v1.7.1 release](https://github.com/49TB/Spongekits/releases/tag/v1.7.1)
-  and download `SpongeKits-1.7.1.jar`. The release asset is the plain jar file, not a zip archive.
+- **Direct jar (recommended):** open the [v1.7.2 release](https://github.com/49TB/Spongekits/releases/tag/v1.7.2)
+  and download `SpongeKits-1.7.2.jar`. The release asset is the plain jar file, not a zip archive.
 - **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
   the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
   tools flag that zip. If that happens, use the release asset instead.
@@ -226,10 +226,15 @@ works.
   lowest; equal values are sorted by name. Page 1 shows ranks `#1` to `#45`, page 2 shows `#46` to
   `#90`, and so on. Each head shows `<white><PlayerName> <gray>(#<Rank>)` and a lore line
   `<gray><StatLabel>: <StatColor><FormattedValue>`, for example `Kills: 2,324` or `Playtime: 757h`.
-- **Fill animation:** heads pop in 3 at a time, one tick apart, so a full page fills in about
-  0.75 seconds. Each tick plays a soft item-pickup sound whose pitch rises from `0.8` to `1.6` as
-  the page fills up. The animation task is cancelled immediately when the menu closes or the page
-  changes, so sounds never continue after the menu is closed.
+- **Fill animation:** heads fade in one at a time, one head every
+  `leaderboard-gui.animation.ticks-per-head` ticks (default `2`, so one head every 0.1 seconds and
+  about 4.5 seconds for a full 45-head page). Each head plays `leaderboard-gui.animation.sound`
+  (default `ENTITY_ITEM_PICKUP` or a sound key such as `entity.item.pickup`) at `volume` `0.35`,
+  with the pitch rising from `start-pitch` `0.8` for the first head to `end-pitch` `1.6` for the
+  last head. Set `enabled: false` to show every head at once without a sound. `ticks-per-head` is
+  clamped to 1-200, volume to 0.0-1.0 and both pitches to 0.5-2.0; an unknown sound name falls
+  back to `ENTITY_ITEM_PICKUP` with a console warning. The animation task is cancelled immediately
+  when the menu closes or the page changes, so sounds never continue after the menu is closed.
 - **Navigation bar (slots 45-53, drawn at once):** slot 45 is a **Previous Page** arrow when
   `page > 1`, slot 49 is the **Page X / Y** info item, and slot 53 is a **Next Page** arrow when
   more ranked players exist. The info item also shows `Showing ranks <first> to <last>.` and
@@ -410,13 +415,13 @@ the field is read from the last underscore, so `%sponge_mine_coal_mine_time%` us
 | `%sponge_mine_<name>_interval%` | `5m` or `1h 30m` | Formatted total reset interval. |
 | `%sponge_mine_<name>_percent%` | `99` | Percentage of the mine that is still filled (`0` to `100`). |
 
-- **Formats:** `mine.formats.countdown` (`CLOCK` default: `04:59`, `1:12:30`; or `UNITS`:
+- **Formats:** `mines.formats.countdown` (`CLOCK` default: `04:59`, `1:12:30`; or `UNITS`:
   `4m 59s`, `1h 12m 30s`) controls `_time%` and every `{time}` message placeholder.
-  `mine.formats.interval` (`UNITS` default: `5m`, `1h 30m`; or `CLOCK`: `05:00`, `1:30:00`)
+  `mines.formats.interval` (`UNITS` default: `5m`, `1h 30m`; or `CLOCK`: `05:00`, `1:30:00`)
   controls `_interval%` and every `{interval}` message placeholder. Unit suffixes come from
-  `mine.formats.units` (default `d`, `h`, `m`, `s`).
+  `mines.formats.units` (default `d`, `h`, `m`, `s`).
 - **No timer:** when a mine has no timer, `_time%` and `_interval%` return
-  `mine.placeholders.no-timer` (default `--:--`) and `_seconds%` returns `0`.
+  `mines.placeholders.no-timer` (default `--:--`) and `_seconds%` returns `0`.
 - **`_percent%`:** shows how full the mine currently is: `100` right after a reset, dropping as
   players or explosions remove blocks (player block breaks and explosions are counted), rising
   again while a reset places blocks, and `0` for a mine that has no blocks set yet. It is a plain
@@ -519,7 +524,7 @@ Admins (`sponge.admin`) can create self-refilling mines under `/sponge mine`.
 ### 1. Select the mine with the wand
 
 Run `/sponge mine wand` to receive a `WOODEN_HOE` named **Mine Wand** (material, name and lore
-come from `mine.wand` in `config.yml`). The item carries the persistent data tag
+come from `mines.wand` in `config.yml`). The item carries the persistent data tag
 `sponge_mine_wand`; a normal wooden hoe never selects blocks.
 
 - **Left-click a block** with the wand to set **position 1**. The block is not broken.
@@ -539,7 +544,7 @@ come from `mine.wand` in `config.yml`). The item carries the persistent data tag
 - `/sponge mine create <name>` saves the cuboid (`minX, minY, minZ` to `maxX, maxY, maxZ` plus the
   world) to `mines.yml`. Names are 1-32 characters (`a-z`, `0-9`, `_`, `-`) and are stored in
   lowercase. Both corners must be selected in the same world, the name must be new and the volume
-  must not exceed `mine.settings.max-volume` (default `1,000,000` blocks).
+  must not exceed `mines.settings.max-volume` (default `1,000,000` blocks).
 - `/sponge mine set <name> <block1> <percent1> [<block2> <percent2> ...]` validates every block
   with `Material.matchMaterial` and requires a real placeable block (`isBlock()` plus an item
   form), so items such as `diamond` or liquids such as `water` are rejected. Convenience aliases
@@ -569,15 +574,15 @@ Every mine can require a permission node before players may break blocks inside 
 - `/sponge mine permission <name> <permission|none>` sets a new node (`none` removes the
   requirement, so every player can mine there). Input is stored lowercase and may contain
   letters, numbers, `.`, `_`, `-` and `*` (1-64 characters). The change is saved to `mines.yml`
-  and confirmed with the `mine-permission-updated` message.
-- `/sponge mine list` shows the required permission of every mine (the `mine.permission.none-text`
+  and confirmed with the `mines.permission-updated` message.
+- `/sponge mine list` shows the required permission of every mine (the `mines.permission.none-text`
   text, default `none`, when no permission is required).
 
 When a player tries to break a block inside a mine and lacks its permission, `BlockBreakEvent` is
 cancelled at the lowest priority, so the block stays intact. The player receives the configured
-`mine-no-permission` message with `{mine}` and `{permission}` placeholders (default:
+`mines.no-permission` message with `{mine}` and `{permission}` placeholders (default:
 `You do not have permission to mine in {mine}!`). To keep chat quiet when a player keeps holding
-left-click, the same player is messaged at most once per `mine.permission.message-cooldown`
+left-click, the same player is messaged at most once per `mines.permission.message-cooldown`
 seconds (default `3`; `0` sends the message on every attempt). Denied breaks are not counted as
 mined blocks, so the `_percent%` placeholder stays correct.
 
@@ -590,11 +595,23 @@ operators can mine everywhere through `sponge.admin`; other players need a permi
 (for example LuckPerms) to grant them a node. Paper's `permissions.yml` only defines permission
 metadata and defaults for everyone, so it cannot grant a node to one player.
 
-Upgrading from 1.7.0: the config merge never overwrites existing values, so an older
-`config.yml` keeps its old `mine.messages.list.entry`, `usage-text.mine` and `help.mine.usage`
-texts. Add `{permission}` to `mine.messages.list.entry` and `permission` to the two usage strings
-to show the new information, or delete `config.yml` and run `/sponge reload` to generate the new
-defaults.
+Upgrading from 1.7.1 or older: on startup and on `/sponge reload`, values from the old `mine`
+section (plus `mine-no-permission`, `mine-permission-updated` and `usage-text.mine`) are moved
+automatically to the new `mines` section and the old keys are removed. Custom values are kept,
+new keys such as `mines.reset-radius`, `mines.help` and `mines.list-no-blocks` are added with
+their defaults, and the renamed message paths are migrated (`mine.messages.selection-missing` ->
+`mines.no-selection`, `mine.messages.selection-world-mismatch` -> `mines.different-worlds`,
+`mine.messages.invalid-material` -> `mines.invalid-block`, `mine.messages.invalid-percent` ->
+`mines.invalid-percentage`, `mine.messages.composition-set` -> `mines.blocks-set`,
+`mine.messages.reset-started` -> `mines.reset-manual`, `mine.reset.broadcast` ->
+`mines.reset-broadcast`, `mine.reset.actionbar` -> `mines.reset-actionbar`,
+`mine.settings.broadcast-enabled` -> `mines.broadcast-reset`, `mine.messages.list.header` ->
+`mines.list-header`, `mine.messages.list.entry` -> `mines.list-entry`, `mine.messages.list.empty`
+-> `mines.list-empty` and `mine.messages.list.no-blocks` -> `mines.list-no-blocks`). If you
+upgrade from 1.7.0 or older, the migrated `mines.list-entry` text has no `{permission}` yet; add
+it if you want the permission shown in `/sponge mine list` (1.7.1 configs already include it).
+`mines.help` replaces the old `usage-text.mine` line;
+all other `usage-text.mine-*` strings and `help.mine` stay in use.
 
 ### 4. Lag-free regeneration
 
@@ -602,7 +619,7 @@ defaults.
   an async worker from a cumulative weight table (one `BlockData` per configured block is created
   on the main thread first), so the server thread never waits for random generation.
 - **Tick-batched placement:** blocks are written on the main thread in batches of
-  `mine.settings.blocks-per-tick` per tick (default `4000`; `2,500`-`5,000` is smooth) using
+  `mines.settings.blocks-per-tick` per tick (default `4000`; `2,500`-`5,000` is smooth) using
   `Block#setBlockData(data, false)` with physics disabled, so sand, gravel, water and neighbours
   do not cascade. A 50,000-block mine therefore takes about 13 ticks instead of one long freeze.
 - **Top layer first:** blocks are placed from `maxY` down to `minY`, so players moved to the top
@@ -612,8 +629,12 @@ defaults.
   (`minX..maxX`, `minY..maxY`, `minZ..maxZ` in the mine's world) is teleported to `maxY + 1`,
   keeping their `X`, `Z`, yaw and pitch. If `maxY + 1` is blocked, the first passable spot above
   it is used instead. Moved players receive the configured action bar.
-- **Reset broadcast:** when a reset starts, every online player receives `mine.reset.broadcast`
-  (turn it off with `mine.settings.broadcast-enabled: false`).
+- **Reset broadcast:** when a reset starts, `mines.reset-broadcast` goes to every online player
+  (`mines.reset-radius: 0`), only to players inside or within `mines.reset-radius` blocks of the
+  mine (any positive radius, for example `64`), or to nobody when `mines.broadcast-reset: false`.
+  The admin who runs `/sponge mine reset <name>` receives `mines.reset-manual` with the same
+  placeholders. Both support `{mine}` and all other mine placeholders (`{world}`, `{blocks}`,
+  `{volume}`, `{players}`, `{time}`, `{interval}`, ...).
 - **Running multiple resets:** each mine has at most one active fill. If a timer fires while its
   fill is still running, the running fill finishes first and the next countdown starts from its
   completion. A manual reset or `/sponge mine set` replaces a running fill; `/sponge mine timer`
@@ -634,9 +655,15 @@ server was offline resets right after startup.
 The optional PlaceholderAPI expansion adds `%sponge_mine_<name>_time%`,
 `%sponge_mine_<name>_seconds%`, `%sponge_mine_<name>_interval%` and
 `%sponge_mine_<name>_percent%` (see [Mine placeholders](#mine-placeholders)). All mine texts are
-in the `mine` section of `config.yml` (`wand`, `settings`, `permission`, `formats`, `placeholders`,
-`reset.broadcast`, `reset.actionbar` and `messages`, plus the top-level `mine-no-permission` and
-`mine-permission-updated` messages, `usage-text.mine*` and `help.mine`).
+in the `mines` section of `config.yml` (`wand`, `settings`, `broadcast-reset`, `reset-radius`,
+`reset-broadcast`, `reset-manual`, `reset-actionbar`, `permission`, `formats`, `placeholders`,
+every command message such as `wand-given`, `pos1-set`, `pos2-set`, `created`, `already-exists`,
+`not-found`, `no-selection`, `different-worlds`, `invalid-block`, `invalid-percentage`,
+`blocks-set`, `invalid-time`, `timer-set`, `deleted`, `permission-updated`, `no-permission`,
+plus `list-header`, `list-entry`, `list-empty`, `list-no-blocks` and the `help` lines;
+`usage-text.mine-*` and `help.mine` remain for subcommand usage errors and the main `/sponge`
+help page). The configured prefix is added to chat messages, but not to `mines.help` or the
+`mines.list-*` lines.
 Changes apply after `/sponge reload`; a reload also re-reads `mines.yml`, so edits to mine
 regions, blocks or timers take effect without a restart. If `mines.yml` has a YAML error, the
 reload reports failure and the previous mines stay active.
@@ -669,7 +696,7 @@ reload reports failure and the previous mines stay active.
 
 On first start the plugin creates `plugins/SpongeKits/config.yml`, a commented file with every
 user-facing text and number setting. When you update SpongeKits, any keys that are new in the
-bundled `config.yml` (for example a new `ranks-gui` or `mine` section) are added to your existing
+bundled `config.yml` (for example a new `ranks-gui` or `mines` section) are added to your existing
 `plugins/SpongeKits/config.yml` automatically on startup and on `/sponge reload`. Existing values,
 customized messages and comments are kept, and the console logs how many keys were added.
 
@@ -685,9 +712,10 @@ The file contains:
 - **Leaderboard stats:** `leaderboard-stats.<stat>` for `baltop`, `kills`, `deaths` and
   `playtime` (`color`, `label`, `your-label`, `gui-title`, `hologram-title` and the optional
   per-stat footer override `hologram-your-line`).
-- **Leaderboard GUIs:** `leaderboard-gui` (unknown player name, empty-state item material, name
-  and lore, head name and lore, previous/next page buttons, page info item, rank summary lines
-  and empty page text).
+- **Leaderboard GUIs:** `leaderboard-gui` (`animation.enabled`, `animation.ticks-per-head`,
+  `animation.sound`, `animation.volume`, `animation.start-pitch`, `animation.end-pitch`; unknown
+  player name, empty-state item material, name and lore, head name and lore, previous/next page
+  buttons, page info item, rank summary lines and empty page text).
 - **Leaderboard holograms:** `leaderboard-hologram` (`update-interval-seconds`, `billboard`,
   `shadow`, `see-through`, `line-width`, `top-entries`, `min-scale`, `max-scale`, `subtitle`,
   `entry-format`, `empty-entry-format`, `your-line-format`, `rank-symbols`, management `messages`
@@ -699,13 +727,18 @@ The file contains:
 - **Rank GUI:** `ranks-gui` (title, `store-url`, click message and hover text, filler material,
   name and lore, and the `iron`, `gold`, `diamond` and `sponge` items with `slot`, `material`,
   `glint`, `name`, `lore` and optional `url`).
-- **Mines:** `mine` (`wand.material`, `wand.name`, `wand.lore`; `settings.blocks-per-tick`,
-  `max-volume`, `teleport-players` and `broadcast-enabled`; `permission.message-cooldown` and
-  `permission.none-text`; `formats.countdown`, `interval` and `units.days/hours/minutes/seconds`;
-  `placeholders.no-timer`; `reset.broadcast` and `reset.actionbar`; every `messages` entry for the
-  wand, selection, create, set, timer, reset, permission info and errors, delete and
-  `messages.list` header/entry/empty/no-blocks texts; plus top-level `mine-no-permission` and
-  `mine-permission-updated`, `usage-text.mine*` and `help.mine`).
+- **Mines:** `mines` (`wand.material`, `wand.name`, `wand.lore`; `settings.blocks-per-tick`,
+  `max-volume`, `teleport-players`; `broadcast-reset`, `reset-radius`, `reset-broadcast`,
+  `reset-manual`, `reset-actionbar`; `permission.message-cooldown` and `permission.none-text`;
+  `formats.countdown`, `interval` and `units.days/hours/minutes/seconds`;
+  `placeholders.no-timer`; `wand-given`, `pos1-set`, `pos1-set-first`, `pos2-set`,
+  `pos2-set-first`, `no-selection`, `different-worlds`, `invalid-name`, `already-exists`,
+  `not-found`, `volume-too-large`, `created`, `invalid-block`, `invalid-percentage`,
+  `percent-sum`, `blocks-set`, `invalid-time`, `timer-set`, `no-composition`, `world-missing`,
+  `permission-info`, `permission-updated`, `invalid-permission`, `no-permission`, `deleted`;
+  `list-header`, `list-entry`, `list-empty`, `list-no-blocks` and the `help` lines;
+  `usage-text.mine-*` and `help.mine` for subcommand usage errors and the main `/sponge` help
+  page). Every player-facing text is in `config.yml`; `/sponge reload` re-reads it live.
 - **Invalid amount reasons:** `invalid-amount-reasons` fills the `{reason}` placeholder of the
   `invalid-amount` message (`missing`, `empty`, `unknown_suffix`, `invalid_number`, `negative`,
   `too_large`, `too_small`, `out_of_range`, `invalid`).
@@ -849,7 +882,7 @@ mines:
 mvn -B -ntp clean package
 ```
 
-The plugin jar is written to `target/SpongeKits-1.7.1.jar`. Copy it into the server's `plugins/`
+The plugin jar is written to `target/SpongeKits-1.7.2.jar`. Copy it into the server's `plugins/`
 folder and restart the server. The build uses `-Xlint:all` and compiles without warnings.
 PlaceholderAPI `2.11.6` is a `provided` (compile-only) dependency, so it is not downloaded or
 bundled at runtime; install it on the server only if you want to use `%sponge_...%` placeholders.
@@ -861,9 +894,9 @@ Actions tab):
 
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
-3. Reads the version from `pom.xml` (`1.7.1`).
+3. Reads the version from `pom.xml` (`1.7.2`).
 4. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
-5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.7.1**,
-   `https://github.com/49TB/Spongekits/releases/tag/v1.7.1`) and marks it as the latest release,
+5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.7.2**,
+   `https://github.com/49TB/Spongekits/releases/tag/v1.7.2`) and marks it as the latest release,
    so the plugin can be downloaded as a plain `.jar` without the artifact zip. Older releases such
    as the previous `latest` build stay online unchanged.

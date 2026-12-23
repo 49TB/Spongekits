@@ -50,7 +50,7 @@ import java.util.regex.Pattern;
  *
  * <p>Regeneration never places all blocks in one tick. The weighted random block palette is
  * generated asynchronously, then the blocks are written on the main thread in batches of
- * {@code mine.settings.blocks-per-tick} per tick with physics turned off
+ * {@code mines.settings.blocks-per-tick} per tick with physics turned off
  * ({@code setBlockData(data, false)}), from the top layer down. Before a reset starts, every
  * player inside the mine is moved to the top of the mine.</p>
  */
@@ -320,9 +320,10 @@ public final class MineManager {
             }
         }
         permissionMessageAt.put(player.getUniqueId(), now);
-        config.send(player, "mine-no-permission",
+        config.send(player, "mines.no-permission",
                 Placeholder.unparsed("mine", mine.name()),
-                Placeholder.unparsed("permission", mine.permissionText(config.minePermissionNone())));
+                Placeholder.unparsed("permission", mine.permissionText(config.minePermissionNone())),
+                Placeholder.unparsed("player", player.getName()));
     }
 
     /** Clears the no-permission message cooldown of a player who left the server. */
@@ -351,6 +352,10 @@ public final class MineManager {
 
     // ------------------------------------------------------------------ reset logic
 
+    /** Result of {@link #startResetDetailed(Mine)}: whether the reset started and how many players were moved. */
+    public record ResetOutcome(boolean started, int movedPlayers) {
+    }
+
     /**
      * Starts a smooth, batched reset of a mine. Players inside the mine are moved to the top,
      * the reset is announced, the countdown restarts and blocks are placed over the next
@@ -359,9 +364,17 @@ public final class MineManager {
      * @return {@code false} when the mine has no blocks or its world is not loaded
      */
     public boolean startReset(Mine mine) {
+        return startResetDetailed(mine).started();
+    }
+
+    /**
+     * Same as {@link #startReset(Mine)} and also reports how many players were moved out of
+     * the mine, so callers can fill the {@code {players}} placeholder of their messages.
+     */
+    public ResetOutcome startResetDetailed(Mine mine) {
         List<Mine.BlockWeight> composition = mine.composition();
         if (composition.isEmpty()) {
-            return false;
+            return new ResetOutcome(false, 0);
         }
         cancelJob(mine);
         long now = System.currentTimeMillis();
@@ -380,14 +393,19 @@ public final class MineManager {
                 mine.setWorldMissingWarned(true);
             }
             save();
-            return false;
+            return new ResetOutcome(false, 0);
         }
         mine.setWorldMissingWarned(false);
         save();
         int moved = teleportPlayersOut(mine, world, true);
         broadcastReset(mine, moved);
         startJob(mine, world, composition);
-        return true;
+        return new ResetOutcome(true, moved);
+    }
+
+    /** Resolvers for the message sent to the admin who started a reset manually. */
+    public TagResolver[] resetMessageResolvers(Mine mine, int movedPlayers) {
+        return resetResolvers(mine, movedPlayers, null, null);
     }
 
     private int teleportPlayersOut(Mine mine, World world, boolean notify) {
@@ -441,20 +459,37 @@ public final class MineManager {
     }
 
     private void broadcastReset(Mine mine, int movedPlayers) {
-        if (!config.mineBroadcastEnabled() || config.string("mine.reset.broadcast").isBlank()) {
+        if (!config.mineBroadcastReset() || config.string("mines.reset-broadcast").isBlank()) {
             return;
         }
         TagResolver[] resolvers = resetResolvers(mine, movedPlayers, null, null);
+        double radius = config.mineResetRadius();
+        World world = Bukkit.getWorld(mine.worldName());
         for (Player online : Bukkit.getOnlinePlayers()) {
-            online.sendMessage(config.prefixed("mine.reset.broadcast", resolvers));
+            if (radius > 0.0 && !isNearMine(mine, world, online, radius)) {
+                continue;
+            }
+            online.sendMessage(config.prefixed("mines.reset-broadcast", resolvers));
         }
     }
 
+    /** True when the player is inside the mine region or within {@code radius} blocks of it. */
+    private static boolean isNearMine(Mine mine, World world, Player player, double radius) {
+        if (world == null || !player.getWorld().equals(world)) {
+            return false;
+        }
+        Location location = player.getLocation();
+        double dx = Math.max(0.0, Math.max(mine.minX() - location.getX(), location.getX() - (mine.maxX() + 1.0)));
+        double dy = Math.max(0.0, Math.max(mine.minY() - location.getY(), location.getY() - (mine.maxY() + 1.0)));
+        double dz = Math.max(0.0, Math.max(mine.minZ() - location.getZ(), location.getZ() - (mine.maxZ() + 1.0)));
+        return dx * dx + dy * dy + dz * dz <= radius * radius;
+    }
+
     private void sendResetActionbar(Player player, Mine mine, int movedPlayers, Location target) {
-        if (config.string("mine.reset.actionbar").isBlank()) {
+        if (config.string("mines.reset-actionbar").isBlank()) {
             return;
         }
-        player.sendActionBar(config.component("mine.reset.actionbar",
+        player.sendActionBar(config.component("mines.reset-actionbar",
                 resetResolvers(mine, movedPlayers, player, target)));
     }
 
@@ -497,18 +532,18 @@ public final class MineManager {
 
     /** Builds the tagged Mine Wand item from the current config. */
     public ItemStack createWand(Player player) {
-        Material material = Material.matchMaterial(config.string("mine.wand.material", "WOODEN_HOE").trim());
+        Material material = Material.matchMaterial(config.string("mines.wand.material", "WOODEN_HOE").trim());
         if (material == null || !material.isItem() || material.isAir()) {
             material = Material.WOODEN_HOE;
         }
         ItemStack wand = new ItemStack(material);
         TagResolver[] resolvers = {Placeholder.unparsed("player", player.getName())};
         wand.editMeta(meta -> {
-            if (!config.string("mine.wand.name").isBlank()) {
-                meta.displayName(config.itemComponent("mine.wand.name", resolvers));
+            if (!config.string("mines.wand.name").isBlank()) {
+                meta.displayName(config.itemComponent("mines.wand.name", resolvers));
             }
-            if (!config.stringList("mine.wand.lore").isEmpty()) {
-                meta.lore(config.itemLore("mine.wand.lore", resolvers));
+            if (!config.stringList("mines.wand.lore").isEmpty()) {
+                meta.lore(config.itemLore("mines.wand.lore", resolvers));
             }
             meta.getPersistentDataContainer().set(wandKey, PersistentDataType.INTEGER, 1);
         });
@@ -546,9 +581,9 @@ public final class MineManager {
             TagResolver[] resolvers = Arrays.copyOf(base, base.length + 2);
             resolvers[base.length] = Placeholder.unparsed("volume", config.raw(volume));
             resolvers[base.length + 1] = Placeholder.unparsed("raw_volume", Long.toString(volume));
-            config.send(player, first ? "mine.messages.pos1-set" : "mine.messages.pos2-set", resolvers);
+            config.send(player, first ? "mines.pos1-set" : "mines.pos2-set", resolvers);
         } else {
-            config.send(player, first ? "mine.messages.pos1-set-first" : "mine.messages.pos2-set-first", base);
+            config.send(player, first ? "mines.pos1-set-first" : "mines.pos2-set-first", base);
         }
     }
 
@@ -702,7 +737,7 @@ public final class MineManager {
         }
     }
 
-    /** Places at most {@code mine.settings.blocks-per-tick} blocks with physics disabled. */
+    /** Places at most {@code mines.settings.blocks-per-tick} blocks with physics disabled. */
     private void placeTick(RegenJob job) {
         if (job.cancelled || job.mine.job() != job) {
             cancelTask(job.placeTask);

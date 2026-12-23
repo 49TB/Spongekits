@@ -9,6 +9,9 @@ import net.spongekits.stats.StatType;
 import net.spongekits.util.NumberFormatMode;
 import net.spongekits.util.NumberUtil;
 import net.spongekits.util.Text;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.Sound;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -24,8 +27,10 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.logging.Level;
 
 /**
@@ -57,6 +62,12 @@ public final class PluginConfig {
     private volatile String playtimeMinutesSuffix = "m";
     private volatile String playtimeSecondsSuffix = "s";
     private volatile Component prefix = Component.empty();
+    private volatile boolean leaderboardAnimationEnabled = true;
+    private volatile int leaderboardAnimationTicksPerHead = 2;
+    private volatile Sound leaderboardAnimationSound = Sound.ENTITY_ITEM_PICKUP;
+    private volatile float leaderboardAnimationVolume = 0.35f;
+    private volatile float leaderboardAnimationStartPitch = 0.8f;
+    private volatile float leaderboardAnimationEndPitch = 1.6f;
 
     public PluginConfig(Plugin plugin) {
         this.plugin = plugin;
@@ -104,13 +115,19 @@ public final class PluginConfig {
             plugin.getLogger().log(Level.SEVERE, "Could not load config.yml. Keeping the previous settings.", e);
             return false;
         }
+        boolean migrated = migrateLegacyMineConfig(loaded);
         int added = mergeMissingKeys(loaded, defaults);
-        if (added > 0) {
+        if (added > 0 || migrated) {
             try {
                 loaded.save(file);
-                plugin.getLogger().info("Added " + added + " missing default key(s) from the bundled config.yml to config.yml.");
+                if (migrated) {
+                    plugin.getLogger().info("Moved the old 'mine' settings in config.yml to the new 'mines' section. Your values were kept.");
+                }
+                if (added > 0) {
+                    plugin.getLogger().info("Added " + added + " missing default key(s) from the bundled config.yml to config.yml.");
+                }
             } catch (IOException e) {
-                plugin.getLogger().log(Level.WARNING, "Could not save the missing default keys to config.yml. They are active now and will be written on the next successful start or reload.", e);
+                plugin.getLogger().log(Level.WARNING, "Could not save the config.yml updates (migrated 'mines' settings or missing default keys). They are active now and will be written on the next successful start or reload.", e);
             }
         }
         loaded.setDefaults(defaults);
@@ -153,6 +170,88 @@ public final class PluginConfig {
         return added;
     }
 
+    /** Old config.yml paths from 1.7.1 and earlier mapped to their new paths under "mines". */
+    private static final Map<String, String> LEGACY_MINE_KEYS = buildLegacyMineKeys();
+
+    private static Map<String, String> buildLegacyMineKeys() {
+        Map<String, String> keys = new LinkedHashMap<>();
+        keys.put("mine.wand.material", "mines.wand.material");
+        keys.put("mine.wand.name", "mines.wand.name");
+        keys.put("mine.wand.lore", "mines.wand.lore");
+        keys.put("mine.settings.blocks-per-tick", "mines.settings.blocks-per-tick");
+        keys.put("mine.settings.max-volume", "mines.settings.max-volume");
+        keys.put("mine.settings.teleport-players", "mines.settings.teleport-players");
+        keys.put("mine.settings.broadcast-enabled", "mines.broadcast-reset");
+        keys.put("mine.permission.message-cooldown", "mines.permission.message-cooldown");
+        keys.put("mine.permission.none-text", "mines.permission.none-text");
+        keys.put("mine.formats.countdown", "mines.formats.countdown");
+        keys.put("mine.formats.interval", "mines.formats.interval");
+        keys.put("mine.formats.units.days", "mines.formats.units.days");
+        keys.put("mine.formats.units.hours", "mines.formats.units.hours");
+        keys.put("mine.formats.units.minutes", "mines.formats.units.minutes");
+        keys.put("mine.formats.units.seconds", "mines.formats.units.seconds");
+        keys.put("mine.placeholders.no-timer", "mines.placeholders.no-timer");
+        keys.put("mine.reset.broadcast", "mines.reset-broadcast");
+        keys.put("mine.reset.actionbar", "mines.reset-actionbar");
+        keys.put("mine.messages.wand-given", "mines.wand-given");
+        keys.put("mine.messages.pos1-set", "mines.pos1-set");
+        keys.put("mine.messages.pos1-set-first", "mines.pos1-set-first");
+        keys.put("mine.messages.pos2-set", "mines.pos2-set");
+        keys.put("mine.messages.pos2-set-first", "mines.pos2-set-first");
+        keys.put("mine.messages.selection-missing", "mines.no-selection");
+        keys.put("mine.messages.selection-world-mismatch", "mines.different-worlds");
+        keys.put("mine.messages.invalid-name", "mines.invalid-name");
+        keys.put("mine.messages.already-exists", "mines.already-exists");
+        keys.put("mine.messages.not-found", "mines.not-found");
+        keys.put("mine.messages.volume-too-large", "mines.volume-too-large");
+        keys.put("mine.messages.created", "mines.created");
+        keys.put("mine.messages.invalid-material", "mines.invalid-block");
+        keys.put("mine.messages.invalid-percent", "mines.invalid-percentage");
+        keys.put("mine.messages.percent-sum", "mines.percent-sum");
+        keys.put("mine.messages.composition-set", "mines.blocks-set");
+        keys.put("mine.messages.invalid-time", "mines.invalid-time");
+        keys.put("mine.messages.timer-set", "mines.timer-set");
+        keys.put("mine.messages.no-composition", "mines.no-composition");
+        keys.put("mine.messages.world-missing", "mines.world-missing");
+        keys.put("mine.messages.reset-started", "mines.reset-manual");
+        keys.put("mine.messages.permission-info", "mines.permission-info");
+        keys.put("mine.messages.invalid-permission", "mines.invalid-permission");
+        keys.put("mine.messages.deleted", "mines.deleted");
+        keys.put("mine.messages.list.header", "mines.list-header");
+        keys.put("mine.messages.list.empty", "mines.list-empty");
+        keys.put("mine.messages.list.entry", "mines.list-entry");
+        keys.put("mine.messages.list.no-blocks", "mines.list-no-blocks");
+        keys.put("mine-no-permission", "mines.no-permission");
+        keys.put("mine-permission-updated", "mines.permission-updated");
+        return keys;
+    }
+
+    /**
+     * Moves values from the pre-1.7.2 {@code mine.*} layout, {@code mine-no-permission},
+     * {@code mine-permission-updated} and {@code usage-text.mine} to the new {@code mines.*}
+     * layout. Values that already exist in the new layout are never overwritten.
+     *
+     * @return {@code true} when something was moved or removed
+     */
+    private boolean migrateLegacyMineConfig(YamlConfiguration loaded) {
+        boolean changed = false;
+        for (Map.Entry<String, String> entry : LEGACY_MINE_KEYS.entrySet()) {
+            String oldPath = entry.getKey();
+            String newPath = entry.getValue();
+            if (loaded.contains(oldPath) && !loaded.contains(newPath)) {
+                loaded.set(newPath, loaded.get(oldPath));
+                changed = true;
+            }
+        }
+        for (String obsolete : new String[]{"mine", "mine-no-permission", "mine-permission-updated", "usage-text.mine"}) {
+            if (loaded.contains(obsolete)) {
+                loaded.set(obsolete, null);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
     private static String fullPath(ConfigurationSection section, String key) {
         String parent = section.getCurrentPath();
         return parent.isEmpty() ? key : parent + "." + key;
@@ -189,6 +288,67 @@ public final class PluginConfig {
         playtimeSecondsSuffix = suffix("suffixes.playtime.seconds", "s");
         String prefixText = config.getString("prefix", "");
         prefix = (prefixText == null || prefixText.isEmpty()) ? Component.empty() : Text.parse(prefixText);
+        leaderboardAnimationEnabled = config.getBoolean("leaderboard-gui.animation.enabled", true);
+        leaderboardAnimationTicksPerHead = clamp(config.getInt("leaderboard-gui.animation.ticks-per-head", 2), 1, 200);
+        leaderboardAnimationSound = parseSound(config.getString("leaderboard-gui.animation.sound"),
+                "leaderboard-gui.animation.sound");
+        leaderboardAnimationVolume = finiteFloat(config.getDouble("leaderboard-gui.animation.volume", 0.35), 0.35, 0.0, 1.0);
+        leaderboardAnimationStartPitch = finiteFloat(config.getDouble("leaderboard-gui.animation.start-pitch", 0.8), 0.8, 0.5, 2.0);
+        leaderboardAnimationEndPitch = finiteFloat(config.getDouble("leaderboard-gui.animation.end-pitch", 1.6), 1.6, 0.5, 2.0);
+    }
+
+    /**
+     * Accepts a Bukkit Sound name such as ENTITY_ITEM_PICKUP, a namespaced key such as
+     * entity.item.pickup or minecraft:entity.item.pickup.
+     */
+    private Sound parseSound(String raw, String path) {
+        if (raw == null || raw.isBlank()) {
+            return Sound.ENTITY_ITEM_PICKUP;
+        }
+        Sound matched = lookupSound(raw.trim());
+        if (matched != null) {
+            return matched;
+        }
+        plugin.getLogger().warning("Unknown value '" + raw + "' for " + path + ". Using ENTITY_ITEM_PICKUP.");
+        return Sound.ENTITY_ITEM_PICKUP;
+    }
+
+    private static Map<String, Sound> soundLookup;
+
+    private static synchronized Sound lookupSound(String raw) {
+        if (soundLookup == null) {
+            Map<String, Sound> lookup = new LinkedHashMap<>();
+            for (Sound sound : Registry.SOUNDS) {
+                NamespacedKey key = Registry.SOUNDS.getKey(sound);
+                if (key == null) {
+                    continue;
+                }
+                String path = key.getKey().toLowerCase(Locale.ROOT);
+                lookup.put(path, sound);
+                lookup.put(key.toString().toLowerCase(Locale.ROOT), sound);
+                lookup.put(path.replace('.', '_'), sound);
+            }
+            soundLookup = lookup;
+        }
+        String value = raw.toLowerCase(Locale.ROOT);
+        Sound direct = soundLookup.get(value);
+        if (direct != null) {
+            return direct;
+        }
+        NamespacedKey key = NamespacedKey.fromString(value);
+        if (key != null) {
+            try {
+                return Registry.SOUNDS.get(key);
+            } catch (RuntimeException ignored) {
+                // Unknown or unsupported key; report it as unknown below.
+            }
+        }
+        return null;
+    }
+
+    private static float finiteFloat(double value, double fallback, double min, double max) {
+        double chosen = Double.isFinite(value) ? value : fallback;
+        return (float) Math.max(min, Math.min(max, chosen));
     }
 
     /** Reads a suffix text; an empty string is kept, only a missing key uses the fallback. */
@@ -280,6 +440,13 @@ public final class PluginConfig {
 
     public void sendActionBar(Player player, String path, TagResolver... resolvers) {
         player.sendActionBar(component(path, resolvers));
+    }
+
+    /** Sends every configured MiniMessage line of a list without the prefix. */
+    public void sendLines(CommandSender sender, String path) {
+        for (String line : stringList(path)) {
+            sender.sendMessage(Text.parse(line));
+        }
     }
 
     // ------------------------------------------------------------------ number and unit formatting
@@ -477,36 +644,80 @@ public final class PluginConfig {
         return string("placeholders.unranked", "-");
     }
 
+    // ------------------------------------------------------------------ leaderboard animation
+
+    /** Whether the leaderboard GUI reveals player heads one by one. */
+    public boolean leaderboardAnimationEnabled() {
+        return leaderboardAnimationEnabled;
+    }
+
+    /** Ticks between two heads during the leaderboard reveal animation, clamped to 1-200. */
+    public int leaderboardAnimationTicksPerHead() {
+        return leaderboardAnimationTicksPerHead;
+    }
+
+    /** Sound played for every revealed leaderboard head. */
+    public Sound leaderboardAnimationSound() {
+        return leaderboardAnimationSound;
+    }
+
+    /** Volume of the leaderboard reveal sound, clamped to 0.0-1.0. */
+    public float leaderboardAnimationVolume() {
+        return leaderboardAnimationVolume;
+    }
+
+    /** Pitch of the first revealed leaderboard head, clamped to 0.5-2.0. */
+    public float leaderboardAnimationStartPitch() {
+        return leaderboardAnimationStartPitch;
+    }
+
+    /** Pitch of the last revealed leaderboard head, clamped to 0.5-2.0. */
+    public float leaderboardAnimationEndPitch() {
+        return leaderboardAnimationEndPitch;
+    }
+
     // ------------------------------------------------------------------ mines
 
     /** Blocks placed per tick while a mine resets, clamped to 1-100,000. */
     public int mineBlocksPerTick() {
-        return clamp(getInt("mine.settings.blocks-per-tick", 4000), 1, 100_000);
+        return clamp(getInt("mines.settings.blocks-per-tick", 4000), 1, 100_000);
     }
 
     /** Largest mine volume that can be created, clamped to 1-{@value Mine#MAX_VOLUME_LIMIT}. */
     public int mineMaxVolume() {
-        return clamp(getInt("mine.settings.max-volume", 1_000_000), 1, Mine.MAX_VOLUME_LIMIT);
+        return clamp(getInt("mines.settings.max-volume", 1_000_000), 1, Mine.MAX_VOLUME_LIMIT);
     }
 
     /** Whether players inside a mine are teleported to its top before blocks are placed. */
     public boolean mineTeleportPlayers() {
-        return getBoolean("mine.settings.teleport-players", true);
+        return getBoolean("mines.settings.teleport-players", true);
     }
 
-    /** Whether the reset broadcast is sent to online players when a reset starts. */
-    public boolean mineBroadcastEnabled() {
-        return getBoolean("mine.settings.broadcast-enabled", true);
+    /** Whether the reset broadcast is sent when a reset starts. */
+    public boolean mineBroadcastReset() {
+        return getBoolean("mines.broadcast-reset", true);
+    }
+
+    /**
+     * Radius in blocks for reset broadcasts. {@code 0} sends the broadcast to every online
+     * player; a positive value limits it to players near or inside the mine (minimum 1 block).
+     */
+    public double mineResetRadius() {
+        double radius = getDouble("mines.reset-radius", 0.0);
+        if (!Double.isFinite(radius) || radius <= 0.0) {
+            return 0.0;
+        }
+        return Math.max(1.0, radius);
     }
 
     /** Format of countdowns such as {@code %sponge_mine_<name>_time%}. */
     public MineTime.Format mineCountdownFormat() {
-        return parseMineFormat(string("mine.formats.countdown", "CLOCK"), "mine.formats.countdown", MineTime.Format.CLOCK);
+        return parseMineFormat(string("mines.formats.countdown", "CLOCK"), "mines.formats.countdown", MineTime.Format.CLOCK);
     }
 
     /** Format of total reset intervals such as {@code %sponge_mine_<name>_interval%}. */
     public MineTime.Format mineIntervalFormat() {
-        return parseMineFormat(string("mine.formats.interval", "UNITS"), "mine.formats.interval", MineTime.Format.UNITS);
+        return parseMineFormat(string("mines.formats.interval", "UNITS"), "mines.formats.interval", MineTime.Format.UNITS);
     }
 
     private MineTime.Format parseMineFormat(String raw, String path, MineTime.Format fallback) {
@@ -524,16 +735,16 @@ public final class PluginConfig {
     }
 
     private String mineUnit(String unit, String fallback) {
-        return string("mine.formats.units." + unit, fallback);
+        return string("mines.formats.units." + unit, fallback);
     }
 
-    /** Remaining mine countdown with the configured {@code mine.formats.countdown} format. */
+    /** Remaining mine countdown with the configured {@code mines.formats.countdown} format. */
     public String formatMineCountdown(long totalSeconds) {
         return MineTime.format(totalSeconds, mineCountdownFormat(), false,
                 mineUnit("days", "d"), mineUnit("hours", "h"), mineUnit("minutes", "m"), mineUnit("seconds", "s"));
     }
 
-    /** Total mine reset interval with the configured {@code mine.formats.interval} format. */
+    /** Total mine reset interval with the configured {@code mines.formats.interval} format. */
     public String formatMineInterval(long totalSeconds) {
         return MineTime.format(totalSeconds, mineIntervalFormat(), true,
                 mineUnit("days", "d"), mineUnit("hours", "h"), mineUnit("minutes", "m"), mineUnit("seconds", "s"));
@@ -541,21 +752,21 @@ public final class PluginConfig {
 
     /** Fallback text for mine placeholders and messages when a mine has no timer. */
     public String mineNoTimer() {
-        return string("mine.placeholders.no-timer", "--:--");
+        return string("mines.placeholders.no-timer", "--:--");
     }
 
     /** Fallback text for the block list of a mine that has no blocks set. */
     public String mineNoBlocks() {
-        return string("mine.messages.list.no-blocks", "not set");
+        return string("mines.list-no-blocks", "not set");
     }
 
     /** Seconds between "no permission" chat messages for the same player, clamped to 0-3600. */
     public int minePermissionMessageCooldown() {
-        return clamp(getInt("mine.permission.message-cooldown", 3), 0, 3600);
+        return clamp(getInt("mines.permission.message-cooldown", 3), 0, 3600);
     }
 
     /** Text used for {@code {permission}} when a mine has no required permission. */
     public String minePermissionNone() {
-        return string("mine.permission.none-text", "none");
+        return string("mines.permission.none-text", "none");
     }
 }

@@ -61,7 +61,7 @@ public final class MineCommand {
             return;
         }
         if (args.length < 2) {
-            sendUsage(sender, "mine");
+            config.sendLines(sender, "mines.help");
             return;
         }
         switch (args[1].toLowerCase(Locale.ROOT)) {
@@ -73,7 +73,7 @@ public final class MineCommand {
             case "permission" -> handlePermission(sender, args);
             case "delete", "remove" -> handleDelete(sender, args);
             case "list" -> handleList(sender, args);
-            default -> sendUsage(sender, "mine");
+            default -> config.sendLines(sender, "mines.help");
         }
     }
 
@@ -136,7 +136,7 @@ public final class MineCommand {
         for (ItemStack leftover : player.getInventory().addItem(wand).values()) {
             player.getWorld().dropItemNaturally(player.getLocation(), leftover);
         }
-        config.send(player, "mine.messages.wand-given", Placeholder.unparsed("player", player.getName()));
+        config.send(player, "mines.wand-given", Placeholder.unparsed("player", player.getName()));
     }
 
     private void handleCreate(CommandSender sender, String[] args) {
@@ -151,20 +151,20 @@ public final class MineCommand {
         String rawName = args[2];
         String name = rawName.toLowerCase(Locale.ROOT);
         if (!MineManager.isValidName(name)) {
-            config.send(sender, "mine.messages.invalid-name", Placeholder.unparsed("input", rawName));
+            config.send(sender, "mines.invalid-name", Placeholder.unparsed("input", rawName));
             return;
         }
         if (mines.exists(name)) {
-            config.send(sender, "mine.messages.already-exists", Placeholder.unparsed("mine", name));
+            config.send(sender, "mines.already-exists", Placeholder.unparsed("mine", name));
             return;
         }
         MineManager.Selection selection = mines.selection(player.getUniqueId());
         if (selection == null || !selection.isComplete()) {
-            config.send(sender, "mine.messages.selection-missing");
+            config.send(sender, "mines.no-selection");
             return;
         }
         if (!selection.isSameWorld()) {
-            config.send(sender, "mine.messages.selection-world-mismatch");
+            config.send(sender, "mines.different-worlds");
             return;
         }
         Location pos1 = selection.pos1();
@@ -178,7 +178,7 @@ public final class MineCommand {
         long volume = selection.volume();
         long maxVolume = config.mineMaxVolume();
         if (volume > maxVolume) {
-            config.send(sender, "mine.messages.volume-too-large",
+            config.send(sender, "mines.volume-too-large",
                     Placeholder.unparsed("volume", config.raw(volume)),
                     Placeholder.unparsed("raw_volume", Long.toString(volume)),
                     Placeholder.unparsed("max", config.raw(maxVolume)),
@@ -187,10 +187,10 @@ public final class MineCommand {
         }
         String worldName = pos1.getWorld().getName();
         if (!mines.createMine(name, worldName, minX, minY, minZ, maxX, maxY, maxZ)) {
-            config.send(sender, "mine.messages.already-exists", Placeholder.unparsed("mine", name));
+            config.send(sender, "mines.already-exists", Placeholder.unparsed("mine", name));
             return;
         }
-        config.send(sender, "mine.messages.created",
+        config.send(sender, "mines.created",
                 Placeholder.unparsed("mine", name),
                 Placeholder.unparsed("world", worldName),
                 Placeholder.unparsed("volume", config.raw(volume)),
@@ -217,19 +217,23 @@ public final class MineCommand {
         for (int i = 3; i < args.length; i += 2) {
             Material material = resolveBlock(args[i]);
             if (material == null) {
-                config.send(sender, "mine.messages.invalid-material", Placeholder.unparsed("input", args[i]));
+                config.send(sender, "mines.invalid-block",
+                        Placeholder.unparsed("block", args[i]),
+                        Placeholder.unparsed("input", args[i]));
                 return;
             }
             BigDecimal percent = parsePercent(args[i + 1]);
             if (percent == null) {
-                config.send(sender, "mine.messages.invalid-percent", Placeholder.unparsed("input", args[i + 1]));
+                config.send(sender, "mines.invalid-percentage",
+                        Placeholder.unparsed("percentage", args[i + 1]),
+                        Placeholder.unparsed("input", args[i + 1]));
                 return;
             }
             merged.merge(material, percent, BigDecimal::add);
             total = total.add(percent);
         }
         if (total.compareTo(HUNDRED) != 0) {
-            config.send(sender, "mine.messages.percent-sum",
+            config.send(sender, "mines.percent-sum",
                     Placeholder.unparsed("sum", total.stripTrailingZeros().toPlainString()));
             return;
         }
@@ -243,7 +247,7 @@ public final class MineCommand {
             return;
         }
         int volume = mine.volume();
-        config.send(sender, "mine.messages.composition-set",
+        config.send(sender, "mines.blocks-set",
                 Placeholder.unparsed("mine", mine.name()),
                 Placeholder.unparsed("blocks", mine.compositionText(config.mineNoBlocks())),
                 Placeholder.unparsed("volume", config.raw(volume)),
@@ -263,11 +267,11 @@ public final class MineCommand {
         try {
             seconds = MineTime.parseSeconds(args[3]);
         } catch (NumberFormatException e) {
-            config.send(sender, "mine.messages.invalid-time", Placeholder.unparsed("input", args[3]));
+            config.send(sender, "mines.invalid-time", Placeholder.unparsed("input", args[3]));
             return;
         }
         mines.setTimer(mine, seconds);
-        config.send(sender, "mine.messages.timer-set",
+        config.send(sender, "mines.timer-set",
                 Placeholder.unparsed("mine", mine.name()),
                 Placeholder.unparsed("interval", config.formatMineInterval(seconds)),
                 Placeholder.unparsed("time", config.formatMineCountdown(seconds)),
@@ -284,14 +288,15 @@ public final class MineCommand {
             return;
         }
         if (mine.composition().isEmpty()) {
-            config.send(sender, "mine.messages.no-composition", Placeholder.unparsed("mine", mine.name()));
+            config.send(sender, "mines.no-composition", Placeholder.unparsed("mine", mine.name()));
             return;
         }
-        if (!mines.startReset(mine)) {
+        MineManager.ResetOutcome outcome = mines.startResetDetailed(mine);
+        if (!outcome.started()) {
             sendWorldMissing(sender, mine);
             return;
         }
-        config.send(sender, "mine.messages.reset-started", mines.statusResolvers(mine));
+        config.send(sender, "mines.reset-manual", mines.resetMessageResolvers(mine, outcome.movedPlayers()));
     }
 
     private void handlePermission(CommandSender sender, String[] args) {
@@ -304,16 +309,16 @@ public final class MineCommand {
             return;
         }
         if (args.length == 3) {
-            config.send(sender, "mine.messages.permission-info", permissionResolvers(mine));
+            config.send(sender, "mines.permission-info", permissionResolvers(mine));
             return;
         }
         String permission = Mine.normalizePermission(args[3]);
         if (permission == null) {
-            config.send(sender, "mine.messages.invalid-permission", Placeholder.unparsed("input", args[3]));
+            config.send(sender, "mines.invalid-permission", Placeholder.unparsed("input", args[3]));
             return;
         }
         mines.setPermission(mine, permission);
-        config.send(sender, "mine-permission-updated", permissionResolvers(mine));
+        config.send(sender, "mines.permission-updated", permissionResolvers(mine));
     }
 
     private TagResolver[] permissionResolvers(Mine mine) {
@@ -333,7 +338,7 @@ public final class MineCommand {
             return;
         }
         mines.deleteMine(mine);
-        config.send(sender, "mine.messages.deleted", Placeholder.unparsed("mine", mine.name()));
+        config.send(sender, "mines.deleted", Placeholder.unparsed("mine", mine.name()));
     }
 
     private void handleList(CommandSender sender, String[] args) {
@@ -342,9 +347,9 @@ public final class MineCommand {
             return;
         }
         List<Mine> all = mines.all();
-        config.sendRaw(sender, "mine.messages.list.header", Placeholder.unparsed("count", Integer.toString(all.size())));
+        config.sendRaw(sender, "mines.list-header", Placeholder.unparsed("count", Integer.toString(all.size())));
         if (all.isEmpty()) {
-            config.sendRaw(sender, "mine.messages.list.empty");
+            config.sendRaw(sender, "mines.list-empty");
             return;
         }
         for (Mine mine : all) {
@@ -352,7 +357,7 @@ public final class MineCommand {
             long interval = mine.timerSeconds();
             long remaining = mines.remainingSeconds(mine);
             boolean hasTimer = interval > 0L;
-            config.sendRaw(sender, "mine.messages.list.entry",
+            config.sendRaw(sender, "mines.list-entry",
                     Placeholder.unparsed("mine", mine.name()),
                     Placeholder.unparsed("world", mine.worldName()),
                     Placeholder.unparsed("blocks", mine.compositionText(config.mineNoBlocks())),
@@ -370,7 +375,7 @@ public final class MineCommand {
     // ------------------------------------------------------------------ helpers
 
     private void sendWorldMissing(CommandSender sender, Mine mine) {
-        config.send(sender, "mine.messages.world-missing",
+        config.send(sender, "mines.world-missing",
                 Placeholder.unparsed("mine", mine.name()),
                 Placeholder.unparsed("world", mine.worldName()));
     }
@@ -378,7 +383,7 @@ public final class MineCommand {
     private Mine requireMine(CommandSender sender, String rawName) {
         Mine mine = mines.get(rawName);
         if (mine == null) {
-            config.send(sender, "mine.messages.not-found",
+            config.send(sender, "mines.not-found",
                     Placeholder.unparsed("mine", rawName.toLowerCase(Locale.ROOT)));
         }
         return mine;
