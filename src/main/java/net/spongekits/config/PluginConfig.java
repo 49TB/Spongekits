@@ -49,6 +49,10 @@ public final class PluginConfig {
     private volatile NumberFormatMode balanceMode = NumberFormatMode.SHORT;
     private volatile NumberFormatMode baltopMode = NumberFormatMode.SHORT;
     private volatile int shortDecimals = 2;
+    private volatile String[] numberSuffixes = {"K", "M", "B", "T"};
+    private volatile String playtimeHoursSuffix = "h";
+    private volatile String playtimeMinutesSuffix = "m";
+    private volatile String playtimeSecondsSuffix = "s";
     private volatile Component prefix = Component.empty();
 
     public PluginConfig(Plugin plugin) {
@@ -99,8 +103,23 @@ public final class PluginConfig {
                 "number-format.balance-mode", true);
         baltopMode = parseMode(config.getString("number-format.baltop-mode"), globalMode,
                 "number-format.baltop-mode", true);
+        numberSuffixes = new String[]{
+                suffix("suffixes.number.thousand", "K"),
+                suffix("suffixes.number.million", "M"),
+                suffix("suffixes.number.billion", "B"),
+                suffix("suffixes.number.trillion", "T")
+        };
+        playtimeHoursSuffix = suffix("suffixes.playtime.hours", "h");
+        playtimeMinutesSuffix = suffix("suffixes.playtime.minutes", "m");
+        playtimeSecondsSuffix = suffix("suffixes.playtime.seconds", "s");
         String prefixText = config.getString("prefix", "");
         prefix = (prefixText == null || prefixText.isEmpty()) ? Component.empty() : Text.parse(prefixText);
+    }
+
+    /** Reads a suffix text; an empty string is kept, only a missing key uses the fallback. */
+    private String suffix(String path, String fallback) {
+        String value = config.getString(path);
+        return value == null ? fallback : value;
     }
 
     private NumberFormatMode parseMode(String raw, NumberFormatMode fallback, String path, boolean allowDefault) {
@@ -171,8 +190,13 @@ public final class PluginConfig {
         return lore;
     }
 
+    /** Returns the parsed message with the configured prefix in front of it. */
+    public Component prefixed(String path, TagResolver... resolvers) {
+        return prefix.append(component(path, resolvers));
+    }
+
     public void send(CommandSender sender, String path, TagResolver... resolvers) {
-        sender.sendMessage(prefix.append(component(path, resolvers)));
+        sender.sendMessage(prefixed(path, resolvers));
     }
 
     public void sendRaw(CommandSender sender, String path, TagResolver... resolvers) {
@@ -195,7 +219,7 @@ public final class PluginConfig {
             case BALTOP -> baltopMode;
             case GENERAL -> globalMode;
         };
-        return NumberUtil.format(value, mode, shortDecimals);
+        return NumberUtil.format(value, mode, shortDecimals, numberSuffixes);
     }
 
     public String formatBalance(long value) {
@@ -206,9 +230,14 @@ public final class PluginConfig {
         return format(value, FormatContext.BALTOP);
     }
 
-    /** Compact SHORT format with the configured decimals, whatever the display mode is. */
+    /** Compact SHORT format with the configured decimals and suffixes, whatever the display mode is. */
     public String formatShort(long value) {
-        return NumberUtil.formatShort(value, shortDecimals);
+        return NumberUtil.formatShort(value, shortDecimals, numberSuffixes);
+    }
+
+    /** Formatted playtime with the configured hour, minute and second suffixes. */
+    public String formatPlaytime(long totalSeconds) {
+        return NumberUtil.formatPlaytime(totalSeconds, playtimeHoursSuffix, playtimeMinutesSuffix, playtimeSecondsSuffix);
     }
 
     /** Exact number with thousands separators, independent of the display mode. */
@@ -264,7 +293,7 @@ public final class PluginConfig {
         return switch (type) {
             case BALTOP -> formatBaltop(value);
             case KILLS, DEATHS -> raw(value);
-            case PLAYTIME -> NumberUtil.formatPlaytime(value);
+            case PLAYTIME -> formatPlaytime(value);
         };
     }
 

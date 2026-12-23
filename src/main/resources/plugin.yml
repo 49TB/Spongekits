@@ -1,22 +1,22 @@
 name: SpongeKits
-version: '1.5.0'
+version: '1.6.0'
 main: net.spongekits.SpongeKitsPlugin
 api-version: '1.21.11'
 authors:
   - SpongeKits
-description: Standalone virtual and physical coin economy with an interactive bank GUI, shop, stat leaderboards, customizable holograms, configurable messages and optional PlaceholderAPI placeholders.
+description: Standalone virtual and physical coin economy with an interactive bank GUI, shop, Rank Info menu, stat leaderboards, customizable holograms, configurable messages and optional PlaceholderAPI placeholders.
 website: https://spongekits.net
 softdepend:
   - PlaceholderAPI
 
 commands:
   sponge:
-    description: Open the Sponge bank, shop and leaderboards, send coins and manage balances and holograms.
-    usage: /sponge <bank|bal|pay|baltop|leaderboard|shop|give|set|reload>
+    description: Open the Sponge bank, shop, Rank Info menu and leaderboards, send coins and manage balances and holograms.
+    usage: /sponge <bank|bal|pay|baltop|leaderboard|ranks|shop|give|set|reload>
 
 permissions:
   sponge.use:
-    description: Allows using /sponge bank, /sponge bal, /sponge pay, /sponge baltop, /sponge leaderboard and /sponge shop.
+    description: Allows using /sponge bank, /sponge bal, /sponge pay, /sponge baltop, /sponge leaderboard, /sponge ranks and /sponge shop.
     default: true
   sponge.admin:
     description: Allows using /sponge give, /sponge set, /sponge reload and /sponge leaderboard hologram.

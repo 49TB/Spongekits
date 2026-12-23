@@ -554,7 +554,12 @@ public final class HologramManager implements Listener {
         }
 
         lines.add(Component.empty());
-        lines.add(config.component("leaderboard-hologram.your-line-format", viewerResolvers));
+        String perStatLine = config.string("leaderboard-stats." + stat.key() + ".hologram-your-line");
+        if (perStatLine.isBlank()) {
+            lines.add(config.component("leaderboard-hologram.your-line-format", viewerResolvers));
+        } else {
+            lines.add(Text.parse(perStatLine, viewerResolvers));
+        }
 
         Component result = Component.empty();
         for (int index = 0; index < lines.size(); index++) {

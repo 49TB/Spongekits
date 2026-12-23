@@ -26,6 +26,21 @@ number-format:
   balance-mode: DEFAULT   # /sponge bal and the bank balance item
   baltop-mode: DEFAULT    # /sponge baltop, the baltop leaderboard GUI and baltop holograms
 
+# Suffixes shown after formatted numbers.
+# Number suffixes are used by SHORT format (for example 1.5K, 2M, 3B, 4T).
+# Playtime suffixes are used by leaderboards, holograms and %sponge_playtime%.
+# Command input still accepts k, m, b and t in any case.
+suffixes:
+  number:
+    thousand: "K"
+    million: "M"
+    billion: "B"
+    trillion: "T"
+  playtime:
+    hours: "h"
+    minutes: "m"
+    seconds: "s"
+
 # Currency names used by the {unit} and {unit_title} placeholders.
 currency:
   singular: "coin"
@@ -37,6 +52,7 @@ currency:
 # General messages
 # ------------------------------------------------------------
 # Amount errors accept {input}, {min}, {max}, {raw_min}, {raw_max} and {reason}.
+# {reason} is filled from "invalid-amount-reasons" below.
 no-permission: "<red>You do not have permission to use this command.</red>"
 player-only: "<red>Only players can use this command.</red>"
 player-not-found: "<red>Player <white>{player}</white> was not found. They must join the server once first.</red>"
@@ -50,6 +66,17 @@ leaderboard-invalid-stat: "<red>Unknown stat <white>{input}</white>. Use <white>
 usage: "<red>Usage: <white>{usage}</white></red>"
 limit-reached: "<red>That would push <white>{player}</white>'s balance above the maximum of <white>{max}</white> coins.</red>"
 pay-failed: "<red>Your payment could not be completed. Please try again.</red>"
+# Text inserted into {reason} of the "invalid-amount" message.
+invalid-amount-reasons:
+  missing: "amount is missing"
+  empty: "amount is empty"
+  unknown_suffix: "unknown suffix"
+  invalid_number: "invalid number"
+  negative: "negative amounts are not allowed"
+  too_large: "amount is too large"
+  too_small: "amount is less than 1"
+  out_of_range: "out of range"
+  invalid: "invalid"
 
 # Shop chat messages (/sponge shop).
 # Placeholders: {player}, {item}, {amount}, {price}, {raw_price}, {price_unit},
@@ -66,6 +93,7 @@ usage-text:
   pay: "/sponge pay <player> <amount>"
   baltop: "/sponge baltop"
   leaderboard: "/sponge leaderboard <kills|deaths|baltop|playtime>"
+  ranks: "/sponge ranks"
   hologram: "/sponge leaderboard hologram <summon|list|move|tphere|scale|remove>"
   shop: "/sponge shop"
   give: "/sponge give <player> <amount>"
@@ -92,6 +120,9 @@ help:
   leaderboard:
     usage: "/sponge leaderboard <kills|deaths|baltop|playtime>"
     description: "Open a stat leaderboard: kills, deaths, baltop or playtime."
+  ranks:
+    usage: "/sponge ranks"
+    description: "Open the Rank Info menu with the server ranks and store link."
   shop:
     usage: "/sponge shop"
     description: "Open the Sponge shop."
@@ -246,6 +277,14 @@ bank-gui:
 # ------------------------------------------------------------
 # One entry per stat: baltop, kills, deaths and playtime. The color, label and
 # titles are shared by the leaderboard GUI and by leaderboard holograms.
+# Each stat supports:
+#   color, label, your-label   theme color, GUI/head label and the {your_label}
+#                              word in the hologram bottom line
+#   gui-title                  GUI title; accepts {player}, {page}, {max_page},
+#                              {total_pages}, {stat}, {stat_label}, {your_label}, {stat_color}
+#   hologram-title             bold title line at the top of a hologram
+#   hologram-your-line         optional full bottom line for this stat's holograms;
+#                              leave empty ("") to use leaderboard-hologram.your-line-format
 leaderboard-stats:
   baltop:
     # Theme color used for this stat in GUIs and holograms.
@@ -258,24 +297,29 @@ leaderboard-stats:
     gui-title: "<green>Top Balance"
     # Bold title at the top of a hologram.
     hologram-title: "<green><bold>Top Balance</bold>"
+    # Optional bottom line for baltop holograms. Empty uses your-line-format.
+    hologram-your-line: ""
   kills:
     color: "<red>"
     label: "Kills"
     your-label: "Kills"
     gui-title: "<red>Top Player Kills"
     hologram-title: "<red><bold>Top Player Kills</bold>"
+    hologram-your-line: ""
   deaths:
     color: "<dark_red>"
     label: "Deaths"
     your-label: "Deaths"
     gui-title: "<dark_red>Top Deaths"
     hologram-title: "<dark_red><bold>Top Deaths</bold>"
+    hologram-your-line: ""
   playtime:
     color: "<aqua>"
     label: "Playtime"
     your-label: "Playtime"
     gui-title: "<aqua>Top Playtime"
     hologram-title: "<aqua><bold>Top Playtime</bold>"
+    hologram-your-line: ""
 
 # ------------------------------------------------------------
 # Leaderboard GUIs (/sponge leaderboard <kills|deaths|baltop|playtime>)
@@ -288,8 +332,18 @@ leaderboard-gui:
   # {stat} (baltop, kills, deaths, playtime), {stat_label}, {stat_color}, {your_label}.
   # Name shown for an account with no known player name.
   unknown-player: "Unknown"
+  # Safety fallback item shown in the middle of the top area (slot 22) if a
+  # leaderboard page has no ranked players.
+  # Placeholders: {player}, {page}, {max_page}, {total_pages}, {stat}, {stat_label},
+  # {your_label}, {stat_color}
+  empty:
+    material: PAPER
+    name: "<red><bold>No data</bold>"
+    lore:
+      - "<gray>No ranked players yet.</gray>"
   head:
-    # Placeholders: {player}, {rank}, {value}, {raw_value}, {stat_label}, {stat_color}
+    # Placeholders: {player}, {rank}, {value}, {raw_value}, {stat}, {stat_label},
+    # {your_label}, {stat_color}, {page}, {max_page}, {total_pages}
     name: "<white>{player} <gray>(#{rank})"
     lore:
       - "<gray>{stat_label}: {stat_color}{value}"
@@ -354,7 +408,8 @@ leaderboard-hologram:
   # Format of an entry line when there are not enough players for that rank.
   # Placeholders: {rank_symbol}, {rank}, {stat}, {stat_label}, {stat_color}
   empty-entry-format: "{stat_color}{rank_symbol} <dark_gray>---"
-  # Personal line at the bottom of the hologram.
+  # Shared personal line at the bottom of the hologram. Set
+  # leaderboard-stats.<stat>.hologram-your-line to override it for one stat.
   # Placeholders: {viewer}, {player} (same as viewer), {your_label}, {value},
   # {raw_value}, {stat}, {stat_label}, {stat_color}
   your-line-format: "{stat_color}Your {your_label}: <white>{value}"
@@ -416,7 +471,7 @@ leaderboard-hologram:
 #   %sponge_deaths%           deaths with commas (for example 412)
 #   %sponge_deaths_raw%       raw deaths number (for example 412)
 #   %sponge_kdr%              kills divided by deaths, rounded to 2 decimals (5.00 with 0 deaths)
-#   %sponge_playtime%         playtime as 266h, 45m or 42s
+#   %sponge_playtime%         playtime as 266h, 45m or 42s (suffixes in "suffixes.playtime")
 #   %sponge_playtime_hours%   whole hours of playtime (for example 266)
 #   %sponge_playtime_seconds% total playtime in seconds
 #
@@ -486,3 +541,98 @@ shop-gui:
       - "<#555555>| <gray>Return to the shop categories."
       - ""
       - "<green>Click to go back.</green>"
+
+# ------------------------------------------------------------
+# Rank GUI (/sponge ranks)
+# ------------------------------------------------------------
+# A 3-row (27-slot) menu. Slots 10, 12, 14 and 16 hold the four rank items and
+# every other slot holds a /BUY filler pane. Clicking a rank item or a /BUY pane
+# closes the menu, plays a click sound and sends a clickable store link.
+ranks-gui:
+  # Menu title. Placeholders: {player}
+  title: "<gold>RANK INFO:"
+  # Store link opened when clicking a rank item. A rank item can override this
+  # with its own "url" value below.
+  store-url: "https://spongekits.net"
+  # Clickable chat message sent after a click.
+  # Placeholders: {player}, {rank} (iron, gold, diamond, sponge or buy), {url}
+  click-message: "<gold><bold>STORE</bold></gold> <dark_gray>»</dark_gray> <yellow><u>Click here to open the SpongeKits store</u></yellow>"
+  # Tooltip shown when hovering the click message.
+  # Placeholders: {player}, {rank}, {url}
+  click-message-hover: "<gray>Open <white>{url}</white> in your browser."
+  # Filler item shown in every slot except the rank slots.
+  # Placeholders: {player}
+  filler:
+    material: BLACK_STAINED_GLASS_PANE
+    name: "<gold><bold>/BUY"
+    lore: []
+  # The four rank items.
+  # Each item supports: slot (0-26), material, glint (true/false), name, lore
+  # and an optional url (leave empty to use store-url).
+  # Placeholders: {player}
+  items:
+    iron:
+      slot: 10
+      material: IRON_INGOT
+      glint: true
+      name: "<white><bold>IRON RANK"
+      lore:
+        - "<gold><bold>PERKS:"
+        - ""
+        - "<white>- <gold>AUTOPICKUP"
+        - "<white>- <gold>/ENDERCHEST"
+        - "<white>- <gold>/HAT"
+      url: ""
+    gold:
+      slot: 12
+      material: GOLD_INGOT
+      glint: true
+      name: "<gold><bold>GOLD RANK"
+      lore:
+        - "<gold><bold>PERKS:"
+        - ""
+        - "<white>- <gold>AUTOPICKUP"
+        - "<white>- <gold>/ENDERCHEST"
+        - "<white>- <gold>/HAT"
+        - "<white>- <gold>/ANVIL"
+        - "<white>- <gold>/WORKBENCH"
+      url: ""
+    diamond:
+      slot: 14
+      material: DIAMOND
+      glint: true
+      name: "<aqua><bold>DIAMOND RANK"
+      lore:
+        - "<gold><bold>PERKS:"
+        - ""
+        - "<white>- <gold>AUTOPICKUP"
+        - "<white>- <gold>/ENDERCHEST"
+        - "<white>- <gold>/HAT"
+        - "<white>- <gold>/ANVIL"
+        - "<white>- <gold>/WORKBENCH"
+        - "<white>- <gold>/SMITHINGTABLE"
+        - "<white>- <gold>/FEED"
+        - "<white>- <gold>/PLOT TRUST"
+      url: ""
+    sponge:
+      slot: 16
+      material: SPONGE
+      glint: true
+      name: "&#FCD05Cѕ&#FDD365ᴘ&#FED76Fᴏ&#FFDA78ɴ&#FFE294ɢ&#FFE9AFᴇ &#FFDF8Aʀ&#FFDA78ᴀ&#FED56Aɴ&#FCD05Cᴋ"
+      lore:
+        - "<gold><bold>PERKS:"
+        - ""
+        - "<white>- <gold>AUTOPICKUP"
+        - "<white>- <gold>/ENDERCHEST"
+        - "<white>- <gold>/HAT"
+        - "<white>- <gold>/ANVIL"
+        - "<white>- <gold>/WORKBENCH"
+        - "<white>- <gold>/SMITHINGTABLE"
+        - "<white>- <gold>/FEED"
+        - "<white>- <gold>/PLOT TRUST"
+        - "<white>- <gold>/REPAIR"
+        - "<white>- <gold>/REPAIR ALL"
+        - "<white>- <gold>/REPAIR ARMOR"
+        - "<white>- <gold>/KITTYCANNON"
+        - "<white>- <gold>/PLAYERPARTICLE"
+      url: ""

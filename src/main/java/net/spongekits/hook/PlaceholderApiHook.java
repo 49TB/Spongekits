@@ -6,7 +6,6 @@ import net.spongekits.config.PluginConfig;
 import net.spongekits.economy.EconomyManager;
 import net.spongekits.stats.StatEntry;
 import net.spongekits.stats.StatType;
-import net.spongekits.util.NumberUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.plugin.Plugin;
@@ -110,7 +109,7 @@ public final class PlaceholderApiHook implements PlaceholderHook {
                 return uuid == null ? "0.00" : formatKdr(economy.getKills(uuid), economy.getDeaths(uuid));
             }
             case "playtime" -> {
-                return uuid == null ? "0s" : NumberUtil.formatPlaytime(economy.getPlaytime(uuid));
+                return config.formatPlaytime(uuid == null ? 0L : economy.getPlaytime(uuid));
             }
             case "playtime_hours" -> {
                 return uuid == null ? "0" : Long.toString(economy.getPlaytime(uuid) / 3600L);

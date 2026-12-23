@@ -46,6 +46,8 @@ public final class LeaderboardGui implements InventoryHolder {
     public static final int PREVIOUS_SLOT = 45;
     /** Page info item. */
     public static final int INFO_SLOT = 49;
+    /** Center of the ranked area: holds the empty-state item when the leaderboard has no players. */
+    public static final int EMPTY_SLOT = 22;
     /** Next page button, last slot of the bottom navigation row. */
     public static final int NEXT_SLOT = 53;
 
@@ -148,6 +150,9 @@ public final class LeaderboardGui implements InventoryHolder {
 
         inventory = Bukkit.createInventory(this, SIZE, createTitle());
         renderNavigationBar();
+        if (pageEntries.isEmpty()) {
+            inventory.setItem(EMPTY_SLOT, createEmptyItem());
+        }
 
         if (reopen && !closed && owner.isOnline()
                 && owner.getOpenInventory().getTopInventory().getHolder() == this) {
@@ -312,6 +317,25 @@ public final class LeaderboardGui implements InventoryHolder {
         item.editMeta(meta -> {
             meta.displayName(config.itemComponent("leaderboard-gui.page-info.name", resolvers));
             meta.lore(config.itemLore("leaderboard-gui.page-info.lore", resolvers));
+        });
+        return item;
+    }
+
+    private ItemStack createEmptyItem() {
+        TagResolver[] resolvers = withStat(
+                Placeholder.unparsed("player", owner.getName()),
+                Placeholder.unparsed("page", Integer.toString(page)),
+                Placeholder.unparsed("max_page", Integer.toString(totalPages)),
+                Placeholder.unparsed("total_pages", Integer.toString(totalPages)));
+        String materialName = config.string("leaderboard-gui.empty.material", "PAPER");
+        Material material = materialName == null ? null : Material.matchMaterial(materialName.trim());
+        if (material == null || !material.isItem() || material.isAir()) {
+            material = Material.PAPER;
+        }
+        ItemStack item = new ItemStack(material);
+        item.editMeta(meta -> {
+            meta.displayName(config.itemComponent("leaderboard-gui.empty.name", resolvers));
+            meta.lore(config.itemLore("leaderboard-gui.empty.lore", resolvers));
         });
         return item;
     }

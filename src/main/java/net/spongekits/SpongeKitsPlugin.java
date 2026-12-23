@@ -15,6 +15,7 @@ import net.spongekits.hologram.HologramManager;
 import net.spongekits.hook.PlaceholderApiHook;
 import net.spongekits.hook.PlaceholderHook;
 import net.spongekits.leaderboard.LeaderboardGuiManager;
+import net.spongekits.ranks.RanksGuiManager;
 import net.spongekits.shop.ShopConfig;
 import net.spongekits.shop.ShopGuiManager;
 import net.spongekits.stats.PlayerStatsListener;
@@ -74,6 +75,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         HeadProfileCache headProfiles = new HeadProfileCache(this);
         leaderboardGuis = new LeaderboardGuiManager(this, economy, headProfiles, config);
         ShopGuiManager shopGuis = new ShopGuiManager(this, economy, shopConfig, config);
+        RanksGuiManager ranksGuis = new RanksGuiManager(config);
         hologramManager = new HologramManager(this, economy, config);
 
         PluginCommand command = getCommand("sponge");
@@ -82,7 +84,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
-        SpongeCommand commandHandler = new SpongeCommand(economy, bankGuis, leaderboardGuis, shopGuis,
+        SpongeCommand commandHandler = new SpongeCommand(economy, bankGuis, leaderboardGuis, shopGuis, ranksGuis,
                 hologramManager, this::refreshPlaceholderHook, config, shopConfig);
         command.setExecutor(commandHandler);
         command.setTabCompleter(commandHandler);
@@ -93,6 +95,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new CoinProtectionListener(coins), this);
         getServer().getPluginManager().registerEvents(bankGuis, this);
         getServer().getPluginManager().registerEvents(leaderboardGuis, this);
+        getServer().getPluginManager().registerEvents(ranksGuis, this);
         getServer().getPluginManager().registerEvents(shopGuis, this);
         getServer().getPluginManager().registerEvents(hologramManager, this);
 

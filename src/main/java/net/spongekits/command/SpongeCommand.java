@@ -11,6 +11,7 @@ import net.spongekits.economy.EconomyManager;
 import net.spongekits.hologram.HologramManager;
 import net.spongekits.hologram.LeaderboardHologram;
 import net.spongekits.leaderboard.LeaderboardGuiManager;
+import net.spongekits.ranks.RanksGuiManager;
 import net.spongekits.shop.ShopConfig;
 import net.spongekits.shop.ShopGuiManager;
 import net.spongekits.stats.StatType;
@@ -30,8 +31,8 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Handles {@code /sponge <bank|bal|pay|baltop|leaderboard|shop|give|set|reload>} and its tab
- * completion, including the {@code /sponge leaderboard hologram ...} management commands.
+ * Handles {@code /sponge <bank|bal|pay|baltop|leaderboard|ranks|shop|give|set|reload>} and its
+ * tab completion, including the {@code /sponge leaderboard hologram ...} management commands.
  */
 public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
@@ -52,6 +53,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     private final BankGuiManager bankGuis;
     private final LeaderboardGuiManager leaderboardGuis;
     private final ShopGuiManager shopGuis;
+    private final RanksGuiManager ranksGuis;
     private final HologramManager hologramManager;
     /** Re-checks and registers the optional PlaceholderAPI expansion after a reload. */
     private final Runnable placeholderRefresh;
@@ -59,12 +61,13 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     private final ShopConfig shopConfig;
 
     public SpongeCommand(EconomyManager economy, BankGuiManager bankGuis, LeaderboardGuiManager leaderboardGuis,
-                         ShopGuiManager shopGuis, HologramManager hologramManager, Runnable placeholderRefresh,
-                         PluginConfig config, ShopConfig shopConfig) {
+                         ShopGuiManager shopGuis, RanksGuiManager ranksGuis, HologramManager hologramManager,
+                         Runnable placeholderRefresh, PluginConfig config, ShopConfig shopConfig) {
         this.economy = economy;
         this.bankGuis = bankGuis;
         this.leaderboardGuis = leaderboardGuis;
         this.shopGuis = shopGuis;
+        this.ranksGuis = ranksGuis;
         this.hologramManager = hologramManager;
         this.placeholderRefresh = placeholderRefresh;
         this.config = config;
@@ -83,6 +86,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             case "pay" -> handlePay(sender, args);
             case "baltop" -> handleBaltop(sender, args);
             case "leaderboard" -> handleLeaderboard(sender, args);
+            case "ranks" -> handleRanks(sender, args);
             case "shop" -> handleShop(sender, args);
             case "give" -> handleGive(sender, args);
             case "set" -> handleSet(sender, args);
@@ -101,6 +105,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
                 options.add("bank");
                 options.add("baltop");
                 options.add("leaderboard");
+                options.add("ranks");
                 options.add("shop");
                 options.add("pay");
             }
@@ -326,6 +331,22 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         leaderboardGuis.open(player, stat);
     }
 
+    private void handleRanks(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(PERMISSION_USE)) {
+            config.send(sender, "no-permission");
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            config.send(sender, "player-only");
+            return;
+        }
+        if (args.length != 1) {
+            sendUsage(player, "ranks");
+            return;
+        }
+        ranksGuis.open(player);
+    }
+
     private void handleShop(CommandSender sender, String[] args) {
         if (!sender.hasPermission(PERMISSION_USE)) {
             config.send(sender, "no-permission");
@@ -423,6 +444,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         placeholderRefresh.run();
         bankGuis.refreshOpenGuis();
         leaderboardGuis.reloadOpenGuis();
+        ranksGuis.reloadOpenGuis();
         shopGuis.reloadOpenGuis();
         if (!configLoaded || !shopLoaded || !hologramsLoaded) {
             config.send(sender, "reload-failed");
@@ -748,6 +770,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             sendHelpLine(sender, "pay");
             sendHelpLine(sender, "baltop");
             sendHelpLine(sender, "leaderboard");
+            sendHelpLine(sender, "ranks");
             sendHelpLine(sender, "shop");
         }
         if (admin) {
@@ -811,20 +834,25 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             return null;
         }
         if (value < minimum || value > EconomyManager.MAX_BALANCE) {
-            sendInvalidAmount(sender, raw, minimum, "out of range");
+            sendInvalidAmount(sender, raw, minimum, NumberUtil.REASON_OUT_OF_RANGE);
             return null;
         }
         return value;
     }
 
-    private void sendInvalidAmount(CommandSender sender, String raw, long minimum, String reason) {
+    private void sendInvalidAmount(CommandSender sender, String raw, long minimum, String reasonKey) {
+        String key = reasonKey == null ? "invalid" : reasonKey;
+        String reason = config.string("invalid-amount-reasons." + key);
+        if (reason.isBlank()) {
+            reason = config.string("invalid-amount-reasons.invalid", key);
+        }
         config.send(sender, "invalid-amount",
                 Placeholder.unparsed("input", raw),
                 Placeholder.unparsed("min", config.format(minimum)),
                 Placeholder.unparsed("raw_min", Long.toString(minimum)),
                 Placeholder.unparsed("max", config.format(EconomyManager.MAX_BALANCE)),
                 Placeholder.unparsed("raw_max", config.raw(EconomyManager.MAX_BALANCE)),
-                Placeholder.unparsed("reason", reason == null ? "invalid" : reason));
+                Placeholder.unparsed("reason", reason));
     }
 
     private TagResolver[] balanceResolvers(long balance) {

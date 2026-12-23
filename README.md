@@ -5,8 +5,10 @@ needs no Vault and no other economy plugin: player balances are stored in a flat
 can be withdrawn as tagged items and deposited back, players can spend coins in a configurable
 shop, and every player kill in PvP pays the killer **+1 coin**. It also tracks persistent `kills`,
 `deaths`, `baltop` and `playtime` stats, with an animated leaderboard GUI and a
-packet-personalized 3D leaderboard hologram for every stat. When PlaceholderAPI is installed,
-SpongeKits also provides `%sponge_...%` placeholders for player stats, ranks and the top 100.
+packet-personalized 3D leaderboard hologram for every stat. A `/sponge ranks` menu shows the four
+server ranks and their perks and opens the store link on click. Every player-facing text is
+editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also provides
+`%sponge_...%` placeholders for player stats, ranks and the top 100.
 
 ## Features
 
@@ -27,11 +29,16 @@ SpongeKits also provides `%sponge_...%` placeholders for player stats, ranks and
   `10k`, `1.5m`, `2b` and `1t`, and comma numbers such as `1,000`.
 - **Flexible number formatting**: display numbers in `SHORT` mode (`1.5K`, `250K`, `9.96B`,
   `1.2T`) or `COMMAS` mode (`1,500`, `250,000`, `9,960,000,000`), with optional per-place
-  overrides for balances and the leaderboard.
-- **Full config (`config.yml`)**: change every message, prefix, GUI title, item name, lore line,
-  button status, stat theme color, hologram line, rank symbol and number setting. MiniMessage
-  tags, legacy `&` codes and `&#RRGGBB` hex colors all work. Run `/sponge reload` to apply edits
-  without restarting the server.
+  overrides for balances and the leaderboard. The number suffixes (`K`, `M`, `B`, `T`) and
+  playtime suffixes (`h`, `m`, `s`) are editable in `config.yml`.
+- **Full config (`config.yml`)**: every player-facing text is editable: every message, prefix,
+  help line, usage line, error reason, GUI title, item name, lore line, button status, stat theme
+  color, hologram header, entry, footer and rank symbol, rank perk list, click message and number
+  setting. MiniMessage tags, legacy `&` codes and `&#RRGGBB` hex colors all work. Run
+  `/sponge reload` to apply edits without restarting the server.
+- **Rank Info GUI** (`/sponge ranks`): a 3-row menu with the Iron, Gold, Diamond and Sponge rank
+  items (materials, glint, names, perk lore and colors from `config.yml`), `/BUY` filler panes,
+  and a clickable store link that opens `https://spongekits.net` in the browser.
 - **Animated leaderboard GUIs** (`/sponge leaderboard <kills|deaths|baltop|playtime>`, with
   `/sponge baltop` as an alias): a paginated chest menu with ranked player heads, a short pop-in
   animation, page arrows and sound effects, themed per stat.
@@ -59,8 +66,8 @@ SpongeKits also provides `%sponge_...%` placeholders for player stats, ranks and
 
 ## Download
 
-- **Direct jar (recommended):** open the [v1.5.0 release](https://github.com/49TB/Spongekits/releases/tag/v1.5.0)
-  and download `SpongeKits-1.5.0.jar`. The release asset is the plain jar file, not a zip archive.
+- **Direct jar (recommended):** open the [v1.6.0 release](https://github.com/49TB/Spongekits/releases/tag/v1.6.0)
+  and download `SpongeKits-1.6.0.jar`. The release asset is the plain jar file, not a zip archive.
 - **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
   the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
   tools flag that zip. If that happens, use the release asset instead.
@@ -83,6 +90,7 @@ SpongeKits also provides `%sponge_...%` placeholders for player stats, ranks and
 | `/sponge pay <player> <amount>` | Sends virtual coins to another player. | `sponge.use` |
 | `/sponge baltop` | Alias for `/sponge leaderboard baltop`. | `sponge.use` |
 | `/sponge leaderboard <kills\|deaths\|baltop\|playtime>` | Opens the animated leaderboard menu for a stat. | `sponge.use` |
+| `/sponge ranks` | Opens the Rank Info menu with the four rank items and the store link. | `sponge.use` |
 | `/sponge leaderboard hologram summon <stat> [id]` | Summons a hologram at your position (`<stat>_1`, `<stat>_2`, ... when no ID is given). | `sponge.admin` |
 | `/sponge leaderboard hologram move <id> [x y z]` | Moves a hologram to your position, or to coordinates (`~` offsets are relative to you). | `sponge.admin` |
 | `/sponge leaderboard hologram tphere <id>` | Moves a hologram to your current position. | `sponge.admin` |
@@ -107,7 +115,7 @@ the sender's permissions.
 
 | Permission | Default | Description |
 | --- | --- | --- |
-| `sponge.use` | Everyone | Use `/sponge bank`, `/sponge bal`, `/sponge pay`, `/sponge baltop`, `/sponge leaderboard` (GUIs) and `/sponge shop`. |
+| `sponge.use` | Everyone | Use `/sponge bank`, `/sponge bal`, `/sponge pay`, `/sponge baltop`, `/sponge leaderboard` (GUIs), `/sponge ranks` and `/sponge shop`. |
 | `sponge.admin` | Operators | Use `/sponge give`, `/sponge set`, `/sponge reload` and `/sponge leaderboard hologram`. Includes `sponge.use`. |
 
 ## Bank GUI
@@ -158,7 +166,8 @@ SpongeKits tracks four stats per player UUID in `balances.yml`, next to the bala
 - **deaths:** every death of the player, shown with commas (`412`), including PvP, mob and
   environmental deaths.
 - **playtime:** active playtime in seconds, shown as `757h` for an hour or more, `45m` below an
-  hour and `42s` below a minute. On join the stored value is raised to the vanilla play-time
+  hour and `42s` below a minute (the `h`, `m` and `s` suffixes come from `suffixes.playtime` in
+  `config.yml`). On join the stored value is raised to the vanilla play-time
   statistic (`Statistic.PLAY_ONE_MINUTE`) when that is higher, so players who played before stat
   tracking keep their history. Live values follow the session's vanilla tick baseline; playtime
   is flushed every 60 seconds while online, on quit and on shutdown, so no ticks are lost.
@@ -186,6 +195,10 @@ Default titles and theme colors (all set in `leaderboard-stats` and `leaderboard
 | `deaths` | `<dark_red>Top Deaths` | dark red |
 | `playtime` | `<aqua>Top Playtime` | aqua |
 
+Every `gui-title` supports `{page}`, `{max_page}`, `{total_pages}`, `{player}`, `{stat}`,
+`{stat_label}`, `{your_label}` and `{stat_color}`, so for example `<green>Top Balance {page}/{max_page}`
+works.
+
 - **Ranked heads (slots 0-44):** the top 45 players per page, sorted from the highest value to the
   lowest; equal values are sorted by name. Page 1 shows ranks `#1` to `#45`, page 2 shows `#46` to
   `#90`, and so on. Each head shows `<white><PlayerName> <gray>(#<Rank>)` and a lore line
@@ -207,6 +220,15 @@ Default titles and theme colors (all set in `leaderboard-stats` and `leaderboard
   after any stat change, so repeated or spammed leaderboard commands stay cheap.
 - **Protection:** like the bank, each menu uses its own `InventoryHolder`; every click and drag is
   cancelled. Only a plain left or right click on an available page arrow turns the page.
+- **Empty fallback:** every player who joins has an account, so a page normally always has at
+  least one entry. As a safety fallback, if a leaderboard page ever has no ranked players, the
+  center of the top area (slot 22) shows the `leaderboard-gui.empty` item (default: `PAPER`
+  named `No data`), and the page info uses `leaderboard-gui.page-info.empty-rank-summary`.
+- **All text editable:** the title (per stat), head name and lore (`{player}`, `{rank}`,
+  `{value}`, `{raw_value}`, `{stat}`, `{stat_label}`, `{stat_color}`), `Next Page`, `Previous
+  Page`, the page info item and its rank summary lines all come from `leaderboard-gui` and
+  `leaderboard-stats` in `config.yml`, and `/sponge reload` rebuilds open menus with the new
+  texts.
 - Zero values are included: every player who has joined the server has an account and appears on
   every leaderboard, ranked below players with higher values.
 
@@ -242,6 +264,9 @@ Your Money: 5
   (`---`).
 - **Personal bottom line:** after a blank spacer line, `your-line-format` shows the viewer's own
   stat (`Your Money: 5`, `Your Kills: 635`, `Your Playtime: 266h`, `Your Deaths: 12`).
+  `leaderboard-stats.<stat>.your-label` sets the per-stat word for `{your_label}`, and
+  `leaderboard-stats.<stat>.hologram-your-line` is an optional full footer format for one stat
+  (empty by default, which uses the shared `your-line-format`). Both apply live on `/sponge reload`.
 - **One hologram, many views:** for every online viewer in the hologram's world the plugin spawns
   a private, non-persistent `TextDisplay` at the hologram location. It is hidden from everyone by
   default (`setVisibleByDefault(false)`) and shown only to its viewer with `Player#showEntity`, so
@@ -339,9 +364,10 @@ player without an account, or a request without a player, returns `placeholders.
 | `%sponge_top_<stat>_<rank>_raw%` | `%sponge_top_kills_1_raw%` -> `2324` | Exact stat value at that rank. |
 
 Values use the same formatting as the GUIs and holograms: `baltop` follows
-`number-format.baltop-mode`, `kills` and `deaths` use commas, and `playtime` uses `Nh`, `Nm` or
-`Ns`. `_raw` values are plain numbers (`bal`, `kills`, `deaths` or seconds) without separators.
-Placeholders are case-insensitive.
+`number-format.baltop-mode`, `kills` and `deaths` use commas, and `playtime` uses the configured
+hour, minute or second suffix (`suffixes.playtime`, default `h`, `m`, `s`). `SHORT` number
+suffixes come from `suffixes.number` (default `K`, `M`, `B`, `T`). `_raw` values are plain numbers
+(`bal`, `kills`, `deaths` or seconds) without separators. Placeholders are case-insensitive.
 
 When a rank is empty the fallbacks from `config.yml` are used: `placeholders.empty-name`
 (default `---`) for `_name`, `placeholders.empty-value` (default `---`) for `_value`, and `0` for
@@ -398,6 +424,40 @@ Row 6:   [Prev] [ ] [ ] [Back] [Balance] [ ] [ ] [ ] [Next]
   potions, all max-level enchanted books sorted by gear type (armor, sword and melee, bow and
   crossbow, mace and trident, tool and universal), and three crate keys.
 
+## Rank Info GUI
+
+Run `/sponge ranks` to open a 3-row (27-slot) menu titled `RANK INFO:` (gold). The layout is:
+
+```
+Row 1: [BUY] [BUY] [BUY] [BUY] [BUY]     [BUY] [BUY]     [BUY] [BUY]
+Row 2: [BUY] [IRON] [BUY] [GOLD] [BUY]  [DIAMOND] [BUY] [SPONGE] [BUY]
+Row 3: [BUY] [BUY] [BUY] [BUY] [BUY]    [BUY] [BUY]     [BUY] [BUY]
+```
+
+- **Rank items:** slot `10` is **Iron Rank** (`IRON_INGOT`, white `IRON RANK`), slot `12` is
+  **Gold Rank** (`GOLD_INGOT`, gold `GOLD RANK`), slot `14` is **Diamond Rank** (`DIAMOND`,
+  aqua `DIAMOND RANK`) and slot `16` is **Sponge Rank** (`SPONGE`, gold gradient
+  `ѕᴘᴏɴɢᴇ ʀᴀɴᴋ`). All four use the enchantment glint through Paper's
+  `ItemMeta#setEnchantmentGlintOverride(true)` with no enchantment tooltip lines, and no italic
+  item text.
+- **Perk lore:** every rank item has a gold `PERKS:` header, a blank line and one
+  `<white>- <gold><perk>` line per perk: Iron has `AUTOPICKUP`, `/ENDERCHEST` and `/HAT`; Gold
+  adds `/ANVIL` and `/WORKBENCH`; Diamond adds `/SMITHINGTABLE`, `/FEED` and `/PLOT TRUST`;
+  Sponge adds `/REPAIR`, `/REPAIR ALL`, `/REPAIR ARMOR`, `/KITTYCANNON` and `/PLAYERPARTICLE`.
+- **Filler panes:** every other slot holds a `BLACK_STAINED_GLASS_PANE` named `/BUY` (gold, no
+  italic).
+- **Click action:** clicking any of the four rank items or a `/BUY` pane cancels the click, closes
+  the menu, plays the `UI_BUTTON_CLICK` sound and sends a configurable chat message. The message
+  has a `ClickEvent.openUrl` action that opens `ranks-gui.store-url`
+  (`https://spongekits.net` by default) in the browser and a `HoverEvent.showText` tooltip. Each
+  rank item can override the URL with its own `url` value.
+- **Protection:** the menu uses its own `InventoryHolder`; every click, shift-click and drag is
+  cancelled, so items can never be taken out.
+- **All text and items editable:** `ranks-gui` in `config.yml` controls the title, `store-url`,
+  `click-message`, `click-message-hover`, the filler `material`, `name` and `lore`, and for each
+  of `iron`, `gold`, `diamond` and `sponge` the `slot`, `material`, `glint`, `name`, `lore` and
+  optional `url`. `/sponge reload` rebuilds an open Rank Info menu with the new texts.
+
 ## Anti-Dupe and Protections
 
 - **Click protection:** while a bank menu is open, every `InventoryClickEvent` and
@@ -435,23 +495,35 @@ user-facing text and number setting:
 - **Bank GUI:** title, balance item, all eight withdraw/deposit button names and lore lines, button
   status texts and action bar messages.
 - **Leaderboard stats:** `leaderboard-stats.<stat>` for `baltop`, `kills`, `deaths` and
-  `playtime` (`color`, `label`, `your-label`, `gui-title`, `hologram-title`).
-- **Leaderboard GUIs:** `leaderboard-gui` (unknown player name, head name and lore, previous/next
-  page buttons, page info item, rank summary lines and empty page text).
+  `playtime` (`color`, `label`, `your-label`, `gui-title`, `hologram-title` and the optional
+  per-stat footer override `hologram-your-line`).
+- **Leaderboard GUIs:** `leaderboard-gui` (unknown player name, empty-state item material, name
+  and lore, head name and lore, previous/next page buttons, page info item, rank summary lines
+  and empty page text).
 - **Leaderboard holograms:** `leaderboard-hologram` (`update-interval-seconds`, `billboard`,
   `shadow`, `see-through`, `line-width`, `top-entries`, `min-scale`, `max-scale`, `subtitle`,
   `entry-format`, `empty-entry-format`, `your-line-format`, `rank-symbols`, management `messages`
-  and the `list` header, entry line, empty text and clickable button text/hover lines).
+  and the `list` header, entry line, empty text and clickable button text/hover lines, plus the
+  optional per-stat `hologram-your-line` under `leaderboard-stats`).
 - **Shop GUI and messages:** `shop-gui` titles, category extra lore, item price and action lore,
   balance item, page arrows and back button; top-level `shop-purchased`, `shop-not-enough-coins`,
   `shop-inventory-full-dropped` and `shop-purchase-failed` messages.
+- **Rank GUI:** `ranks-gui` (title, `store-url`, click message and hover text, filler material,
+  name and lore, and the `iron`, `gold`, `diamond` and `sponge` items with `slot`, `material`,
+  `glint`, `name`, `lore` and optional `url`).
+- **Invalid amount reasons:** `invalid-amount-reasons` fills the `{reason}` placeholder of the
+  `invalid-amount` message (`missing`, `empty`, `unknown_suffix`, `invalid_number`, `negative`,
+  `too_large`, `too_small`, `out_of_range`, `invalid`).
 - **PlaceholderAPI fallbacks:** `placeholders.empty-name` (default `---`), `placeholders.empty-value`
   (default `---`) and `placeholders.unranked` (default `-`).
 - **Number format:** `number-format.mode` (`SHORT` or `COMMAS`), `number-format.short-decimals`
   (0-4, trailing zeros are always removed), `number-format.balance-mode` and
   `number-format.baltop-mode` (each `DEFAULT`, `SHORT` or `COMMAS`). `baltop-mode` applies to
   `/sponge baltop`, the baltop leaderboard GUI and baltop holograms. Kills and deaths are always
-  shown with commas, and playtime is shown as `Nh`, `Nm` or `Ns`.
+  shown with commas, and playtime uses the configured suffixes. `suffixes.number` sets the
+  `SHORT` suffixes (default `K`, `M`, `B`, `T`) and `suffixes.playtime` sets the playtime unit
+  suffixes (default `h`, `m`, `s`); they apply to GUIs, holograms and placeholders, while command
+  input still accepts `k`, `m`, `b` and `t`.
 
 Colors can be written as MiniMessage (`<#FFE090>`, `<gradient:#FFE090:#FFC326>`, `<bold>`), legacy
 codes (`&a`, `&l`, `&8`) or legacy hex (`&#RRGGBB`); both styles can be mixed in one string.
@@ -469,8 +541,8 @@ entries are skipped with a warning in the server console.
 
 Edit the files, then run `/sponge reload` in game or from the console (requires `sponge.admin`).
 Changes apply immediately to messages, new items, open bank menus, open leaderboard menus, open
-shop menus and holograms (`config.yml` and `holograms.yml` are read again and every display is
-rebuilt). If `config.yml`, `shop.yml` or `holograms.yml` has a YAML error, the reload fails with
+Rank Info menus, open shop menus and holograms (`config.yml` and `holograms.yml` are read again
+and every display is rebuilt). If `config.yml`, `shop.yml` or `holograms.yml` has a YAML error, the reload fails with
 a clear message and the previous settings stay active; the error is written to the server console.
 
 ## Storage
@@ -536,7 +608,7 @@ holograms:
 mvn -B -ntp clean package
 ```
 
-The plugin jar is written to `target/SpongeKits-1.5.0.jar`. Copy it into the server's `plugins/`
+The plugin jar is written to `target/SpongeKits-1.6.0.jar`. Copy it into the server's `plugins/`
 folder and restart the server. The build uses `-Xlint:all` and compiles without warnings.
 PlaceholderAPI `2.11.6` is a `provided` (compile-only) dependency, so it is not downloaded or
 bundled at runtime; install it on the server only if you want to use `%sponge_...%` placeholders.
@@ -548,9 +620,9 @@ Actions tab):
 
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
-3. Reads the version from `pom.xml` (`1.5.0`).
+3. Reads the version from `pom.xml` (`1.6.0`).
 4. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
-5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.5.0**,
-   `https://github.com/49TB/Spongekits/releases/tag/v1.5.0`) and marks it as the latest release,
+5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.6.0**,
+   `https://github.com/49TB/Spongekits/releases/tag/v1.6.0`) and marks it as the latest release,
    so the plugin can be downloaded as a plain `.jar` without the artifact zip. Older releases such
    as the previous `latest` build stay online unchanged.
