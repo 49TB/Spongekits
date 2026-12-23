@@ -15,6 +15,8 @@ import net.spongekits.hologram.HologramManager;
 import net.spongekits.hook.PlaceholderApiHook;
 import net.spongekits.hook.PlaceholderHook;
 import net.spongekits.leaderboard.LeaderboardGuiManager;
+import net.spongekits.mine.MineListener;
+import net.spongekits.mine.MineManager;
 import net.spongekits.ranks.RanksGuiManager;
 import net.spongekits.shop.ShopConfig;
 import net.spongekits.shop.ShopGuiManager;
@@ -40,6 +42,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
     private EconomyManager economy;
     private LeaderboardGuiManager leaderboardGuis;
     private HologramManager hologramManager;
+    private MineManager mineManager;
     private PlaceholderHook placeholderHook;
     private BukkitTask guiRefreshTask;
     private BukkitTask playtimeTask;
@@ -68,6 +71,10 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             economy.startPlaytimeSession(online);
         }
 
+        // Mines load from mines.yml and restart their timers; the ticker runs every second.
+        mineManager = new MineManager(this, config);
+        mineManager.start();
+
         placeholderHook = null;
         refreshPlaceholderHook();
 
@@ -86,7 +93,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             return;
         }
         SpongeCommand commandHandler = new SpongeCommand(economy, bankGuis, leaderboardGuis, shopGuis, ranksGuis,
-                hologramManager, this::refreshPlaceholderHook, config, shopConfig);
+                hologramManager, mineManager, this::refreshPlaceholderHook, config, shopConfig);
         command.setExecutor(commandHandler);
         command.setTabCompleter(commandHandler);
 
@@ -99,6 +106,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(ranksGuis, this);
         getServer().getPluginManager().registerEvents(shopGuis, this);
         getServer().getPluginManager().registerEvents(hologramManager, this);
+        getServer().getPluginManager().registerEvents(new MineListener(mineManager), this);
 
         guiRefreshTask = getServer().getScheduler().runTaskTimer(this, () -> {
             bankGuis.refreshOpenGuis();
@@ -107,7 +115,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         playtimeTask = getServer().getScheduler().runTaskTimer(this, economy::flushPlaytime,
                 PLAYTIME_FLUSH_PERIOD_TICKS, PLAYTIME_FLUSH_PERIOD_TICKS);
         hologramManager.start();
-        getLogger().info("SpongeKits enabled. Balances and stats are stored in balances.yml, holograms in holograms.yml, settings in config.yml and shop data in shop.yml.");
+        getLogger().info("SpongeKits enabled. Balances and stats are stored in balances.yml, holograms in holograms.yml, mines in mines.yml, settings in config.yml and shop data in shop.yml.");
     }
 
     /**
@@ -124,7 +132,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             return;
         }
         try {
-            PlaceholderHook hook = new PlaceholderApiHook(this, economy, config);
+            PlaceholderHook hook = new PlaceholderApiHook(this, economy, config, mineManager);
             hook.register();
             placeholderHook = hook;
         } catch (LinkageError | RuntimeException e) {
@@ -141,6 +149,10 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         if (hologramManager != null) {
             hologramManager.shutdown();
             hologramManager = null;
+        }
+        if (mineManager != null) {
+            mineManager.shutdown();
+            mineManager = null;
         }
         if (leaderboardGuis != null) {
             leaderboardGuis.shutdown();

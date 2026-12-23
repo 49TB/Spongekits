@@ -6,9 +6,11 @@ can be withdrawn as tagged items and deposited back, players can spend coins in 
 shop, and every player kill in PvP pays the killer **+1 coin**. It also tracks persistent `kills`,
 `deaths`, `baltop` and `playtime` stats, with an animated leaderboard GUI and a
 packet-personalized 3D leaderboard hologram for every stat. A `/sponge ranks` menu shows the four
-server ranks and their perks and opens the store link on click. Every player-facing text is
-editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also provides
-`%sponge_...%` placeholders for player stats, ranks and the top 100.
+server ranks and their perks and opens the store link on click. A lag-free mine regeneration
+system (`/sponge mine ...`) lets admins select cuboidal mines with a wand, fill them with weighted
+block compositions and reset them on a flexible timer without TPS drops. Every player-facing text
+is editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also provides
+`%sponge_...%` placeholders for player stats, ranks, the top 100 and mine countdowns.
 
 ## Features
 
@@ -39,6 +41,12 @@ editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also prov
 - **Rank Info GUI** (`/sponge ranks`): a 3-row menu with the Iron, Gold, Diamond and Sponge rank
   items (materials, glint, names, perk lore and colors from `config.yml`), `/BUY` filler panes,
   and a clickable store link that opens `https://spongekits.net` in the browser.
+- **Mine regeneration system** (`/sponge mine ...`): select a cuboid with the tagged Mine Wand,
+  set a block composition by percentage (for example `coal_ore 99 diamond_ore 1`), set a reset
+  timer (`10s`, `5m`, `1h30m`, ...), and let the mine refill itself. Weighted blocks are generated
+  asynchronously and placed in configurable per-tick batches with physics off, so large mines
+  never freeze the server. Players inside a mine are moved to the top before it resets. Mines,
+  timers and countdowns are saved in `mines.yml` and continue after restarts and `/sponge reload`.
 - **Animated leaderboard GUIs** (`/sponge leaderboard <kills|deaths|baltop|playtime>`, with
   `/sponge baltop` as an alias): a paginated chest menu with ranked player heads, a short pop-in
   animation, page arrows and sound effects, themed per stat.
@@ -57,8 +65,8 @@ editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also prov
   coins cannot be turned into gold ingots or gold blocks in crafting tables or crafters, nor
   renamed or combined in anvils.
 - **Safe storage**: asynchronous saves on a single background thread, atomic file replacement and a
-  final synchronous save on shutdown. Holograms live in `holograms.yml`; restarts and chunk
-  reloads never duplicate or lose them.
+  final synchronous save on shutdown. Holograms live in `holograms.yml` and mines in `mines.yml`;
+  restarts and chunk reloads never duplicate or lose them.
 - **PlaceholderAPI (optional)**: when PlaceholderAPI is installed, SpongeKits registers the `sponge`
   expansion for online and offline players. It provides balance, kills, deaths, KDR, playtime,
   leaderboard ranks and the top 100 of every stat. The plugin starts and runs normally without
@@ -66,8 +74,8 @@ editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also prov
 
 ## Download
 
-- **Direct jar (recommended):** open the [v1.6.1 release](https://github.com/49TB/Spongekits/releases/tag/v1.6.1)
-  and download `SpongeKits-1.6.1.jar`. The release asset is the plain jar file, not a zip archive.
+- **Direct jar (recommended):** open the [v1.7.0 release](https://github.com/49TB/Spongekits/releases/tag/v1.7.0)
+  and download `SpongeKits-1.7.0.jar`. The release asset is the plain jar file, not a zip archive.
 - **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
   the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
   tools flag that zip. If that happens, use the release asset instead.
@@ -98,9 +106,16 @@ editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also prov
 | `/sponge leaderboard hologram remove <id>` | Removes a hologram from the world and from `holograms.yml`. | `sponge.admin` |
 | `/sponge leaderboard hologram list` | Lists all holograms with clickable `[Teleport]`, `[Move Here]` and `[Remove]` buttons. | `sponge.admin` |
 | `/sponge shop` | Opens the Sponge shop menu. | `sponge.use` |
+| `/sponge mine wand` | Gives you the `WOODEN_HOE` Mine Wand tagged `sponge_mine_wand`. Left-click sets position 1, right-click sets position 2. | `sponge.admin` |
+| `/sponge mine create <name>` | Saves the selected cuboid as a new mine in `mines.yml`. | `sponge.admin` |
+| `/sponge mine set <name> <block> <percent> ...` | Sets the block composition (percentages must add up to 100) and starts the initial fill. | `sponge.admin` |
+| `/sponge mine timer <name> <time>` | Sets the reset interval (`30s`, `5m`, `1h30m`, ...) and restarts the countdown. | `sponge.admin` |
+| `/sponge mine reset <name>` | Smoothly regenerates the mine now and restarts its countdown. | `sponge.admin` |
+| `/sponge mine delete <name>` | Stops the timer and deletes the mine (`remove` is an alias). | `sponge.admin` |
+| `/sponge mine list` | Lists every mine with world, blocks, interval and current countdown. | `sponge.admin` |
 | `/sponge give <player> <amount>` | Adds coins to a player's balance (admin helper). | `sponge.admin` |
 | `/sponge set <player> <amount>` | Sets a player's balance exactly (admin helper). `0` is allowed. | `sponge.admin` |
-| `/sponge reload` | Reloads `config.yml`, `shop.yml` and `holograms.yml` live without a restart. | `sponge.admin` |
+| `/sponge reload` | Reloads `config.yml`, `shop.yml`, `holograms.yml` and `mines.yml` live without a restart. | `sponge.admin` |
 
 Amount arguments accept plain numbers (`1000`), comma numbers (`1,000`), and case-insensitive
 suffixes: `k` = thousand, `m` = million, `b` = billion, `t` = trillion (`10k`, `1.5m`, `2b`,
@@ -108,15 +123,17 @@ suffixes: `k` = thousand, `m` = million, `b` = billion, `t` = trillion (`10k`, `
 (such as `0.5`) are rejected. Fractional remainders are truncated.
 
 Tab completion suggests subcommands, known player names, amount examples (`100`, `1k`, `10k`,
-`100k`, `1m`), the four leaderboard stats, hologram actions and existing hologram IDs according to
-the sender's permissions.
+`100k`, `1m`), the four leaderboard stats, hologram actions, existing hologram IDs, mine
+subcommands, existing mine names, placeable block names (for example `coal_ore`, `diamond_ore`,
+`stone` plus aliases such as `coal` and `diamond`), percentage examples and common time formats
+(`30s`, `5m`, `10m`, `1h`, ...) according to the sender's permissions.
 
 ### Permissions
 
 | Permission | Default | Description |
 | --- | --- | --- |
 | `sponge.use` | Everyone | Use `/sponge bank`, `/sponge bal`, `/sponge pay`, `/sponge baltop`, `/sponge leaderboard` (GUIs), `/sponge ranks` and `/sponge shop`. |
-| `sponge.admin` | Operators | Use `/sponge give`, `/sponge set`, `/sponge reload` and `/sponge leaderboard hologram`. Includes `sponge.use`. |
+| `sponge.admin` | Operators | Use `/sponge give`, `/sponge set`, `/sponge reload`, `/sponge leaderboard hologram` and `/sponge mine`. Includes `sponge.use`. |
 
 ## Bank GUI
 
@@ -374,6 +391,34 @@ When a rank is empty the fallbacks from `config.yml` are used: `placeholders.emp
 `_raw`. Ranks outside `1` to `100`, unknown stats and unknown placeholder names are left
 unchanged by PlaceholderAPI.
 
+### Mine placeholders
+
+`<name>` is the lowercase mine name from `/sponge mine create`. Names may contain underscores:
+the field is read from the last underscore, so `%sponge_mine_coal_mine_time%` uses the mine
+`coal_mine`. Mine placeholders are server-wide and do not depend on the player.
+
+| Placeholder | Example | Description |
+| --- | --- | --- |
+| `%sponge_mine_<name>_time%` | `04:59` or `1h 12m 30s` | Formatted remaining countdown until the next reset. |
+| `%sponge_mine_<name>_seconds%` | `299` | Raw remaining seconds until the next reset (rounded up). |
+| `%sponge_mine_<name>_interval%` | `5m` or `1h 30m` | Formatted total reset interval. |
+| `%sponge_mine_<name>_percent%` | `99` | Percentage of the mine that is still filled (`0` to `100`). |
+
+- **Formats:** `mine.formats.countdown` (`CLOCK` default: `04:59`, `1:12:30`; or `UNITS`:
+  `4m 59s`, `1h 12m 30s`) controls `_time%` and every `{time}` message placeholder.
+  `mine.formats.interval` (`UNITS` default: `5m`, `1h 30m`; or `CLOCK`: `05:00`, `1:30:00`)
+  controls `_interval%` and every `{interval}` message placeholder. Unit suffixes come from
+  `mine.formats.units` (default `d`, `h`, `m`, `s`).
+- **No timer:** when a mine has no timer, `_time%` and `_interval%` return
+  `mine.placeholders.no-timer` (default `--:--`) and `_seconds%` returns `0`.
+- **`_percent%`:** shows how full the mine currently is: `100` right after a reset, dropping as
+  players or explosions remove blocks (player block breaks and explosions are counted), rising
+  again while a reset places blocks, and `0` for a mine that has no blocks set yet. It is a plain
+  number from `0` to `100`, so scoreboards can add their own `%`.
+- **Unknown mines:** an unknown mine name (or unknown field) is left unchanged by PlaceholderAPI,
+  like every other unknown `%sponge_...%` placeholder.
+- `/sponge reload` picks up changed formats and mine timers immediately.
+
 ## Physical Coin Item
 
 Withdrawn coins are `GOLD_NUGGET` items. Their name and lore come from `coin-item.name` and
@@ -461,6 +506,96 @@ Row 3: [BUY] [BUY] [BUY] [BUY] [BUY]    [BUY] [BUY]     [BUY] [BUY]
   read fresh from `config.yml` every time the menu opens, so edits apply the next time
   `/sponge ranks` runs; an open menu is also rebuilt during the reload.
 
+## Mine Regeneration
+
+Admins (`sponge.admin`) can create self-refilling mines under `/sponge mine`.
+
+### 1. Select the mine with the wand
+
+Run `/sponge mine wand` to receive a `WOODEN_HOE` named **Mine Wand** (material, name and lore
+come from `mine.wand` in `config.yml`). The item carries the persistent data tag
+`sponge_mine_wand`; a normal wooden hoe never selects blocks.
+
+- **Left-click a block** with the wand to set **position 1**. The block is not broken.
+- **Right-click a block** with the wand to set **position 2**. Only the main-hand event is
+  handled, so one click never selects twice.
+- Each click sends a message with the block coordinates, the world and, once both corners are
+  set in the same world, the selected volume in blocks.
+
+### 2. Create and fill the mine
+
+```
+/sponge mine create coalmine
+/sponge mine set coalmine coal_ore 99 diamond_ore 1
+/sponge mine timer coalmine 5m
+```
+
+- `/sponge mine create <name>` saves the cuboid (`minX, minY, minZ` to `maxX, maxY, maxZ` plus the
+  world) to `mines.yml`. Names are 1-32 characters (`a-z`, `0-9`, `_`, `-`) and are stored in
+  lowercase. Both corners must be selected in the same world, the name must be new and the volume
+  must not exceed `mine.settings.max-volume` (default `1,000,000` blocks).
+- `/sponge mine set <name> <block1> <percent1> [<block2> <percent2> ...]` validates every block
+  with `Material.matchMaterial` and requires a real placeable block (`isBlock()` plus an item
+  form), so items such as `diamond` or liquids such as `water` are rejected. Convenience aliases
+  map `coal`, `diamond`, `iron`, `gold`, `redstone`, `lapis`, `emerald`, `copper` and `quartz` to
+  their ore blocks; exact names such as `COAL_ORE`, `DEEPSLATE_DIAMOND_ORE` or `STONE` work too.
+  Percentages must be positive numbers and must add up to exactly `100`; decimals such as `99.5`
+  and `0.5` are supported. Duplicate block entries are merged. The composition is saved and the
+  initial fill starts immediately.
+- `/sponge mine timer <name> <time>` sets the reset interval. Times are case-insensitive and use
+  `w` (weeks), `d` (days), `h` (hours), `m` (minutes) and `s` (seconds), for example `10s`, `5m`,
+  `10m`, `1h`, `1h30m` or `1m30s`; a plain number is read as seconds. The duration must be greater
+  than zero (maximum 10 years), and the countdown restarts immediately.
+- `/sponge mine reset <name>` starts a reset right away and restarts the countdown.
+- `/sponge mine delete <name>` (alias `/sponge mine remove <name>`) stops the timer, cancels a
+  running fill and removes the mine from `mines.yml`. Blocks in the world stay as they are.
+- `/sponge mine list` lists every mine sorted by name with its world, block composition, reset
+  interval, current countdown and fill percentage.
+
+### 3. Lag-free regeneration
+
+- **Asynchronous block palette:** when a reset starts, the weighted random block list is built on
+  an async worker from a cumulative weight table (one `BlockData` per configured block is created
+  on the main thread first), so the server thread never waits for random generation.
+- **Tick-batched placement:** blocks are written on the main thread in batches of
+  `mine.settings.blocks-per-tick` per tick (default `4000`; `2,500`-`5,000` is smooth) using
+  `Block#setBlockData(data, false)` with physics disabled, so sand, gravel, water and neighbours
+  do not cascade. A 50,000-block mine therefore takes about 13 ticks instead of one long freeze.
+- **Top layer first:** blocks are placed from `maxY` down to `minY`, so players moved to the top
+  get a floor again immediately. Players who walk back into the mine while it is still filling
+  are moved out again on the next batch.
+- **Safe player teleport:** before any block is placed, every player inside the mine bounds
+  (`minX..maxX`, `minY..maxY`, `minZ..maxZ` in the mine's world) is teleported to `maxY + 1`,
+  keeping their `X`, `Z`, yaw and pitch. If `maxY + 1` is blocked, the first passable spot above
+  it is used instead. Moved players receive the configured action bar.
+- **Reset broadcast:** when a reset starts, every online player receives `mine.reset.broadcast`
+  (turn it off with `mine.settings.broadcast-enabled: false`).
+- **Running multiple resets:** each mine has at most one active fill. If a timer fires while its
+  fill is still running, the running fill finishes first and the next countdown starts from its
+  completion. A manual reset or `/sponge mine set` replaces a running fill; `/sponge mine timer`
+  only changes the interval and restarts the countdown while the running fill continues, and the
+  next reset uses the new interval.
+
+### 4. Persistence and countdowns
+
+Mines, block percentages, timer durations, the absolute time of the next reset and a pending
+reset flag are stored in `plugins/SpongeKits/mines.yml`. Timers resume after a server restart,
+`/sponge reload` or a crash: a countdown continues from where it was, an overdue mine resets as
+soon as the server is up, and a fill that was interrupted by a shutdown or reload starts again.
+Timers do not tick while the server is offline, so a mine whose reset time passed while the
+server was offline resets right after startup.
+
+### 5. Placeholders and configuration
+
+The optional PlaceholderAPI expansion adds `%sponge_mine_<name>_time%`,
+`%sponge_mine_<name>_seconds%`, `%sponge_mine_<name>_interval%` and
+`%sponge_mine_<name>_percent%` (see [Mine placeholders](#mine-placeholders)). All mine texts are
+in the `mine` section of `config.yml` (`wand`, `settings`, `formats`, `placeholders`,
+`reset.broadcast`, `reset.actionbar` and `messages`, plus `usage-text.mine*` and `help.mine`).
+Changes apply after `/sponge reload`; a reload also re-reads `mines.yml`, so edits to mine
+regions, blocks or timers take effect without a restart. If `mines.yml` has a YAML error, the
+reload reports failure and the previous mines stay active.
+
 ## Anti-Dupe and Protections
 
 - **Click protection:** while a bank menu is open, every `InventoryClickEvent` and
@@ -489,7 +624,7 @@ Row 3: [BUY] [BUY] [BUY] [BUY] [BUY]    [BUY] [BUY]     [BUY] [BUY]
 
 On first start the plugin creates `plugins/SpongeKits/config.yml`, a commented file with every
 user-facing text and number setting. When you update SpongeKits, any keys that are new in the
-bundled `config.yml` (for example a new `ranks-gui` section) are added to your existing
+bundled `config.yml` (for example a new `ranks-gui` or `mine` section) are added to your existing
 `plugins/SpongeKits/config.yml` automatically on startup and on `/sponge reload`. Existing values,
 customized messages and comments are kept, and the console logs how many keys were added.
 
@@ -519,6 +654,12 @@ The file contains:
 - **Rank GUI:** `ranks-gui` (title, `store-url`, click message and hover text, filler material,
   name and lore, and the `iron`, `gold`, `diamond` and `sponge` items with `slot`, `material`,
   `glint`, `name`, `lore` and optional `url`).
+- **Mines:** `mine` (`wand.material`, `wand.name`, `wand.lore`; `settings.blocks-per-tick`,
+  `max-volume`, `teleport-players` and `broadcast-enabled`; `formats.countdown`, `interval` and
+  `units.days/hours/minutes/seconds`; `placeholders.no-timer`; `reset.broadcast` and
+  `reset.actionbar`; every `messages` entry for the wand, selection, create, set, timer, reset,
+  delete and `messages.list` header/entry/empty/no-blocks texts; plus `usage-text.mine*` and
+  `help.mine`).
 - **Invalid amount reasons:** `invalid-amount-reasons` fills the `{reason}` placeholder of the
   `invalid-amount` message (`missing`, `empty`, `unknown_suffix`, `invalid_number`, `negative`,
   `too_large`, `too_small`, `out_of_range`, `invalid`).
@@ -550,9 +691,11 @@ entries are skipped with a warning in the server console.
 Edit the files, then run `/sponge reload` in game or from the console (requires `sponge.admin`).
 Missing default keys are added to `config.yml` during the reload, and existing values and
 comments are kept. Changes apply immediately to messages, new items, open bank menus, open
-leaderboard menus, open Rank Info menus, open shop menus and holograms (`config.yml` and
-`holograms.yml` are read again and every display is rebuilt). If `config.yml`, `shop.yml` or `holograms.yml` has a YAML error, the reload fails with
-a clear message and the previous settings stay active; the error is written to the server console.
+leaderboard menus, open Rank Info menus, open shop menus, holograms and mines (`config.yml`,
+`holograms.yml` and `mines.yml` are read again and every display is rebuilt; mine timers and
+countdown formats update immediately). If `config.yml`, `shop.yml`, `holograms.yml` or
+`mines.yml` has a YAML error, the reload fails with a clear message and the previous settings stay
+active; the error is written to the server console.
 
 ## Storage
 
@@ -611,13 +754,51 @@ holograms:
   previously loaded holograms active. A file with a newer format version loads with a console
   warning.
 
+Mines and their timers are stored in `plugins/SpongeKits/mines.yml`:
+
+```yaml
+version: 1
+mines:
+  coalmine:
+    world: world
+    min-x: 200
+    min-y: 120
+    min-z: 200
+    max-x: 209
+    max-y: 124
+    max-z: 209
+    timer-seconds: 300
+    next-reset-at: 1798055502127
+    pending-reset: false
+    blocks:
+    - material: COAL_ORE
+      percent: 99.0
+    - material: DIAMOND_ORE
+      percent: 1.0
+```
+
+- `mines.yml` is written on every change (create, set, timer, reset start, reset completion and
+  delete) and on shutdown, again using a temporary file and atomic replace.
+- `timer-seconds` is the reset interval (`0` means no timer) and `next-reset-at` is the epoch
+  milliseconds of the next automatic reset. On startup, after `/sponge reload` and after a crash,
+  the countdown continues from `next-reset-at`; when that time has already passed, the mine
+  resets as soon as its world is available.
+- `pending-reset` is `true` while a fill is running or was interrupted. An interrupted fill
+  starts again at the next startup or reload and is saved as `false` once all blocks are placed.
+- Entries with a bad name, missing coordinates, a volume above the hard limit or unknown blocks
+  are skipped with a warning in the server console; percentages that do not add up to 100 are
+  still used as relative weights. A corrupt file on startup is moved aside as
+  `mines.yml.corrupt-<timestamp>` and the server starts with no mines; during `/sponge reload` an
+  unreadable file is moved aside the same way and the previously loaded mines stay active (they
+  are written back to `mines.yml` on the next change or shutdown).
+
 ## Building
 
 ```bash
 mvn -B -ntp clean package
 ```
 
-The plugin jar is written to `target/SpongeKits-1.6.1.jar`. Copy it into the server's `plugins/`
+The plugin jar is written to `target/SpongeKits-1.7.0.jar`. Copy it into the server's `plugins/`
 folder and restart the server. The build uses `-Xlint:all` and compiles without warnings.
 PlaceholderAPI `2.11.6` is a `provided` (compile-only) dependency, so it is not downloaded or
 bundled at runtime; install it on the server only if you want to use `%sponge_...%` placeholders.
@@ -629,9 +810,9 @@ Actions tab):
 
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
-3. Reads the version from `pom.xml` (`1.6.1`).
+3. Reads the version from `pom.xml` (`1.7.0`).
 4. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
-5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.6.1**,
-   `https://github.com/49TB/Spongekits/releases/tag/v1.6.1`) and marks it as the latest release,
+5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.7.0**,
+   `https://github.com/49TB/Spongekits/releases/tag/v1.7.0`) and marks it as the latest release,
    so the plugin can be downloaded as a plain `.jar` without the artifact zip. Older releases such
    as the previous `latest` build stay online unchanged.

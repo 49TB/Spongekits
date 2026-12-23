@@ -61,7 +61,7 @@ invalid-amount: "<red><input> is not a valid amount. Enter a number from <min> t
 not-enough-coins: "<red>You do not have enough coins. You have <balance> <unit>.</red>"
 cannot-pay-self: "<red>You cannot pay yourself.</red>"
 reload-success: "<green>SpongeKits configuration reloaded.</green>"
-reload-failed: "<red>Could not reload config.yml, shop.yml or holograms.yml. Check the server console for details.</red>"
+reload-failed: "<red>Could not reload config.yml, shop.yml, holograms.yml or mines.yml. Check the server console for details.</red>"
 unknown-subcommand: "<red>Unknown subcommand. Use <white>/sponge</white> for help.</red>"
 leaderboard-invalid-stat: "<red>Unknown stat <white>{input}</white>. Use <white>/sponge leaderboard <kills|deaths|baltop|playtime></white>.</red>"
 usage: "<red>Usage: <white>{usage}</white></red>"
@@ -95,6 +95,14 @@ usage-text:
   baltop: "/sponge baltop"
   leaderboard: "/sponge leaderboard <kills|deaths|baltop|playtime>"
   ranks: "/sponge ranks"
+  mine: "/sponge mine <wand|create|set|timer|reset|delete|list>"
+  mine-wand: "/sponge mine wand"
+  mine-create: "/sponge mine create <name>"
+  mine-set: "/sponge mine set <name> <block> <percent> [block] [percent] ..."
+  mine-timer: "/sponge mine timer <name> <time>"
+  mine-reset: "/sponge mine reset <name>"
+  mine-delete: "/sponge mine delete <name>"
+  mine-list: "/sponge mine list"
   hologram: "/sponge leaderboard hologram <summon|list|move|tphere|scale|remove>"
   shop: "/sponge shop"
   give: "/sponge give <player> <amount>"
@@ -133,12 +141,15 @@ help:
   set:
     usage: "/sponge set <player> <amount>"
     description: "Set a player's balance."
+  mine:
+    usage: "/sponge mine <wand|create|set|timer|reset|delete|list>"
+    description: "Create, fill, time, reset and list regenerating mines."
   hologram:
     usage: "/sponge leaderboard hologram summon|list|move|tphere|scale|remove"
     description: "Summon, move, scale, list and remove leaderboard holograms."
   reload:
     usage: "/sponge reload"
-    description: "Reload config.yml, shop.yml and holograms.yml."
+    description: "Reload config.yml, shop.yml, holograms.yml and mines.yml."
 
 # ------------------------------------------------------------
 # Economy messages
@@ -483,6 +494,12 @@ leaderboard-hologram:
 #   %sponge_top_<stat>_<rank>_name%   player name at that rank
 #   %sponge_top_<stat>_<rank>_value%  formatted stat value at that rank
 #   %sponge_top_<stat>_<rank>_raw%    exact stat value at that rank
+#
+# Mine placeholders (<name> = mine name from /sponge mine create):
+#   %sponge_mine_<name>_time%      remaining countdown (format: "mine.formats.countdown")
+#   %sponge_mine_<name>_seconds%   remaining seconds until the next reset
+#   %sponge_mine_<name>_interval%  total reset interval (format: "mine.formats.interval")
+#   %sponge_mine_<name>_percent%   how full the mine is, from 0 to 100
 placeholders:
   # Shown by %sponge_top_<stat>_<rank>_name% when that rank is empty.
   empty-name: "---"
@@ -637,3 +654,89 @@ ranks-gui:
         - "<white>- <gold>/KITTYCANNON"
         - "<white>- <gold>/PLAYERPARTICLE"
       url: ""
+
+# ------------------------------------------------------------
+# Mines (/sponge mine ...)
+# ------------------------------------------------------------
+# Mines are saved in mines.yml. The wand selects the two corners of a cuboidal
+# mine, and every reset rebuilds the mine from the configured block percentages.
+# Blocks are placed in small batches each tick so large mines never freeze the server.
+mine:
+  # Item given by /sponge mine wand. The item carries the persistent data tag
+  # "sponge_mine_wand", so normal hoes never select blocks.
+  wand:
+    material: WOODEN_HOE
+    name: "<gradient:#FFE090:#FFC326><bold>Mine Wand</bold></gradient>"
+    lore:
+      - "<#555555>| <gray>Left-click a block to set position 1."
+      - "<#555555>| <gray>Right-click a block to set position 2."
+      - ""
+      - "<gray>Then use <white>/sponge mine create <name></white>."
+  # Regeneration performance and player safety.
+  settings:
+    # Blocks placed per server tick while a mine resets (2,500-5,000 is smooth).
+    blocks-per-tick: 4000
+    # Largest mine volume in blocks (width x height x length) that can be created.
+    max-volume: 1000000
+    # Teleport players inside the mine to the top (maxY + 1) before blocks are placed.
+    teleport-players: true
+    # Send the reset broadcast below when a mine reset starts.
+    broadcast-enabled: true
+  # Text formats for countdowns and intervals.
+  formats:
+    # Countdown (%sponge_mine_<name>_time% and {time}):
+    #   CLOCK -> 04:59, 1:12:30
+    #   UNITS -> 4m 59s, 1h 12m 30s
+    countdown: CLOCK
+    # Interval (%sponge_mine_<name>_interval% and {interval}):
+    #   UNITS -> 5m, 1h 30m
+    #   CLOCK -> 05:00, 1:30:00
+    interval: UNITS
+    # Unit suffixes used by the UNITS format.
+    units:
+      days: "d"
+      hours: "h"
+      minutes: "m"
+      seconds: "s"
+  # Fallback text for mine placeholders and messages when a mine has no timer.
+  placeholders:
+    no-timer: "--:--"
+  # Announcements sent when a mine reset starts.
+  reset:
+    # Chat broadcast sent to every online player (turn off with broadcast-enabled above).
+    # Placeholders: {mine}, {world}, {blocks}, {raw_blocks}, {players}, {interval}, {time}
+    broadcast: "<#FFE090><bold>MINE RESET</bold> <dark_gray>»</dark_gray> <gray>Mine <white>{mine}</white> is regenerating.</gray>"
+    # Action bar sent to each player moved to the top of the mine.
+    # Placeholders: {player}, {mine}, {world}, {blocks}, {raw_blocks}, {players}, {top_y}, {x}, {y}, {z}, {interval}, {time}
+    actionbar: "<#FFE090><bold>MINE RESET</bold> <dark_gray>»</dark_gray> <gray>You were moved to the top of mine <white>{mine}</white>.</gray>"
+  # Mine command messages (the configured prefix is added in chat).
+  messages:
+    wand-given: "<green>You received the Mine Wand. Left-click a block to set position 1 and right-click a block to set position 2.</green>"
+    # Position messages: {x}, {y}, {z}, {world}. The "-set" versions also have {volume} and {raw_volume}.
+    pos1-set: "<green>Position 1 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Selected volume: <white>{volume}</white> blocks.</green>"
+    pos1-set-first: "<green>Position 1 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Right-click a block to set position 2.</green>"
+    pos2-set: "<green>Position 2 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Selected volume: <white>{volume}</white> blocks.</green>"
+    pos2-set-first: "<green>Position 2 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>. Left-click a block to set position 1.</green>"
+    selection-missing: "<red>Set both positions with the Mine Wand first. Use <white>/sponge mine wand</white>, left-click a block for position 1 and right-click a block for position 2.</red>"
+    selection-world-mismatch: "<red>Position 1 and position 2 must be in the same world.</red>"
+    invalid-name: "<red><white>{input}</white> is not a valid mine name. Use 1 to 32 letters, numbers, underscores or hyphens.</red>"
+    already-exists: "<red>A mine named <white>{mine}</white> already exists.</red>"
+    not-found: "<red>Mine <white>{mine}</white> was not found.</red>"
+    volume-too-large: "<red>That selection has <white>{volume}</white> blocks, which is more than the maximum of <white>{max}</white> blocks per mine.</red>"
+    created: "<green>Mine <white>{mine}</white> created in <white>{world}</white> with <white>{volume}</white> blocks. Next, set its blocks with <white>/sponge mine set {mine} <block> <percent> ...</white></green>"
+    invalid-material: "<red><white>{input}</white> is not a valid placeable block. Use block names like <white>COAL_ORE</white>, <white>DIAMOND_ORE</white> or <white>STONE</white>.</red>"
+    invalid-percent: "<red><white>{input}</white> is not a valid percentage. Use a positive number like <white>99.5</white> or <white>0.5</white>.</red>"
+    percent-sum: "<red>The block percentages must add up to 100, but they add up to <white>{sum}</white>.</red>"
+    composition-set: "<green>Mine <white>{mine}</white> blocks saved: <white>{blocks}</white>. The mine is filling now.</green>"
+    invalid-time: "<red><white>{input}</white> is not a valid time. Use forms like <white>30s</white>, <white>5m</white>, <white>10m</white>, <white>1h</white> or <white>1m30s</white>.</red>"
+    timer-set: "<green>Mine <white>{mine}</white> now resets every <white>{interval}</white>. Next reset in <white>{time}</white>.</green>"
+    no-composition: "<red>Mine <white>{mine}</white> has no blocks yet. Use <white>/sponge mine set {mine} <block> <percent> ...</white> first.</red>"
+    world-missing: "<red>Mine <white>{mine}</white> is in world <white>{world}</white>, which is not loaded right now. The reset will run when the world loads.</red>"
+    reset-started: "<green>Mine <white>{mine}</white> is resetting <white>{blocks}</white> blocks.</green>"
+    deleted: "<yellow>Mine <white>{mine}</white> was deleted and its timer was stopped.</yellow>"
+    list:
+      header: "<gradient:#FFE090:#FFC326><bold>Mines</bold></gradient> <dark_gray>({count})</dark_gray>"
+      empty: "<gray>No mines are configured yet. Use <white>/sponge mine wand</white> to select the first mine.</gray>"
+      # {blocks} is the block composition; {interval} and {time} show the no-timer text when no timer is set.
+      entry: "<#555555>| <white>{mine}</white> <dark_gray>-</dark_gray> <gray>World: <white>{world}</white> <dark_gray>|</dark_gray> <gray>Blocks: <white>{blocks}</white> <dark_gray>|</dark_gray> <gray>Interval: <white>{interval}</white> <dark_gray>|</dark_gray> <gray>Next reset: <white>{time}</white> <dark_gray>|</dark_gray> <gray>Fill: <white>{percent}%</white></gray>"
+      no-blocks: "not set"

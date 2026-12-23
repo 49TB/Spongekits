@@ -4,6 +4,8 @@ import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import net.spongekits.SpongeKitsPlugin;
 import net.spongekits.config.PluginConfig;
 import net.spongekits.economy.EconomyManager;
+import net.spongekits.mine.Mine;
+import net.spongekits.mine.MineManager;
 import net.spongekits.stats.StatEntry;
 import net.spongekits.stats.StatType;
 import org.bukkit.Bukkit;
@@ -33,6 +35,7 @@ import java.util.UUID;
  *       {@code %sponge_playtime_seconds%}</li>
  *   <li>{@code %sponge_rank_<baltop|kills|deaths|playtime>%}</li>
  *   <li>{@code %sponge_top_<stat>_<rank>_<name|value|raw>%} for ranks 1 to 100</li>
+ *   <li>{@code %sponge_mine_<name>_<time|seconds|interval|percent>%} for configured mines</li>
  * </ul>
  */
 public final class PlaceholderApiHook implements PlaceholderHook {
@@ -47,12 +50,14 @@ public final class PlaceholderApiHook implements PlaceholderHook {
     private final SpongeKitsPlugin plugin;
     private final EconomyManager economy;
     private final PluginConfig config;
+    private final MineManager mines;
     private final SpongeExpansion expansion;
 
-    public PlaceholderApiHook(SpongeKitsPlugin plugin, EconomyManager economy, PluginConfig config) {
+    public PlaceholderApiHook(SpongeKitsPlugin plugin, EconomyManager economy, PluginConfig config, MineManager mines) {
         this.plugin = plugin;
         this.economy = economy;
         this.config = config;
+        this.mines = mines;
         this.expansion = new SpongeExpansion();
     }
 
@@ -127,7 +132,35 @@ public final class PlaceholderApiHook implements PlaceholderHook {
         if (key.startsWith("top_")) {
             return resolveTop(key.substring("top_".length()));
         }
+        if (key.startsWith("mine_")) {
+            return resolveMine(key.substring("mine_".length()));
+        }
         return null;
+    }
+
+    /**
+     * Resolves {@code mine_<name>_<field>}. The field is read from the last underscore so mine
+     * names may contain underscores themselves.
+     */
+    private String resolveMine(String rest) {
+        int split = rest.lastIndexOf('_');
+        if (split <= 0 || split == rest.length() - 1) {
+            return null;
+        }
+        String name = rest.substring(0, split);
+        String field = rest.substring(split + 1);
+        Mine mine = mines.get(name);
+        if (mine == null) {
+            return null;
+        }
+        boolean hasTimer = mine.timerSeconds() > 0L;
+        return switch (field) {
+            case "time" -> hasTimer ? config.formatMineCountdown(mines.remainingSeconds(mine)) : config.mineNoTimer();
+            case "seconds" -> hasTimer ? Long.toString(mines.remainingSeconds(mine)) : "0";
+            case "interval" -> hasTimer ? config.formatMineInterval(mine.timerSeconds()) : config.mineNoTimer();
+            case "percent" -> Integer.toString(mine.percentFilled());
+            default -> null;
+        };
     }
 
     private String resolveRank(UUID uuid, String statKey) {

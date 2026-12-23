@@ -11,6 +11,8 @@ import net.spongekits.economy.EconomyManager;
 import net.spongekits.hologram.HologramManager;
 import net.spongekits.hologram.LeaderboardHologram;
 import net.spongekits.leaderboard.LeaderboardGuiManager;
+import net.spongekits.mine.MineCommand;
+import net.spongekits.mine.MineManager;
 import net.spongekits.ranks.RanksGuiManager;
 import net.spongekits.shop.ShopConfig;
 import net.spongekits.shop.ShopGuiManager;
@@ -31,8 +33,9 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Handles {@code /sponge <bank|bal|pay|baltop|leaderboard|ranks|shop|give|set|reload>} and its
- * tab completion, including the {@code /sponge leaderboard hologram ...} management commands.
+ * Handles {@code /sponge <bank|bal|pay|baltop|leaderboard|ranks|shop|mine|give|set|reload>} and its
+ * tab completion, including the {@code /sponge leaderboard hologram ...} and {@code /sponge mine ...}
+ * management commands.
  */
 public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
@@ -55,6 +58,8 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     private final ShopGuiManager shopGuis;
     private final RanksGuiManager ranksGuis;
     private final HologramManager hologramManager;
+    private final MineManager mines;
+    private final MineCommand mineCommand;
     /** Re-checks and registers the optional PlaceholderAPI expansion after a reload. */
     private final Runnable placeholderRefresh;
     private final PluginConfig config;
@@ -62,13 +67,15 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
     public SpongeCommand(EconomyManager economy, BankGuiManager bankGuis, LeaderboardGuiManager leaderboardGuis,
                          ShopGuiManager shopGuis, RanksGuiManager ranksGuis, HologramManager hologramManager,
-                         Runnable placeholderRefresh, PluginConfig config, ShopConfig shopConfig) {
+                         MineManager mines, Runnable placeholderRefresh, PluginConfig config, ShopConfig shopConfig) {
         this.economy = economy;
         this.bankGuis = bankGuis;
         this.leaderboardGuis = leaderboardGuis;
         this.shopGuis = shopGuis;
         this.ranksGuis = ranksGuis;
         this.hologramManager = hologramManager;
+        this.mines = mines;
+        this.mineCommand = new MineCommand(mines, config);
         this.placeholderRefresh = placeholderRefresh;
         this.config = config;
         this.shopConfig = shopConfig;
@@ -88,6 +95,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             case "leaderboard" -> handleLeaderboard(sender, args);
             case "ranks" -> handleRanks(sender, args);
             case "shop" -> handleShop(sender, args);
+            case "mine" -> mineCommand.handle(sender, args);
             case "give" -> handleGive(sender, args);
             case "set" -> handleSet(sender, args);
             case "reload" -> handleReload(sender, args);
@@ -111,6 +119,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             }
             if (sender.hasPermission(PERMISSION_ADMIN)) {
                 options.add("give");
+                options.add("mine");
                 options.add("reload");
                 options.add("set");
             }
@@ -120,6 +129,9 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         String subcommand = args[0].toLowerCase(Locale.ROOT);
         if (subcommand.equals("leaderboard")) {
             return completeLeaderboard(sender, args);
+        }
+        if (subcommand.equals("mine")) {
+            return mineCommand.tabComplete(sender, args);
         }
         if (args.length == 2) {
             boolean useSubcommand = subcommand.equals("bal") || subcommand.equals("pay");
@@ -441,12 +453,13 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         boolean configLoaded = config.reload();
         boolean shopLoaded = shopConfig.reload();
         boolean hologramsLoaded = hologramManager.reloadAll();
+        boolean minesLoaded = mines.reloadAll();
         placeholderRefresh.run();
         bankGuis.refreshOpenGuis();
         leaderboardGuis.reloadOpenGuis();
         ranksGuis.reloadOpenGuis();
         shopGuis.reloadOpenGuis();
-        if (!configLoaded || !shopLoaded || !hologramsLoaded) {
+        if (!configLoaded || !shopLoaded || !hologramsLoaded || !minesLoaded) {
             config.send(sender, "reload-failed");
             return;
         }
@@ -776,6 +789,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         if (admin) {
             sendHelpLine(sender, "give");
             sendHelpLine(sender, "set");
+            sendHelpLine(sender, "mine");
             sendHelpLine(sender, "hologram");
             sendHelpLine(sender, "reload");
         }

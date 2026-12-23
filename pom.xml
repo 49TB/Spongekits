@@ -6,11 +6,11 @@
 
     <groupId>net.spongekits</groupId>
     <artifactId>spongekits</artifactId>
-    <version>1.6.1</version>
+    <version>1.7.0</version>
     <packaging>jar</packaging>
 
     <name>SpongeKits</name>
-    <description>Standalone virtual and physical coin economy with an interactive bank GUI, configurable shop, Rank Info menu, stat leaderboards, customizable holograms, configurable messages and optional PlaceholderAPI placeholders.</description>
+    <description>Standalone virtual and physical coin economy with an interactive bank GUI, configurable shop, Rank Info menu, stat leaderboards, customizable holograms, a lag-free mine regeneration system, configurable messages and optional PlaceholderAPI placeholders.</description>
     <url>https://spongekits.net</url>
 
     <properties>

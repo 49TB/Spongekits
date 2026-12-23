@@ -3,6 +3,8 @@ package net.spongekits.config;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.spongekits.mine.Mine;
+import net.spongekits.mine.MineTime;
 import net.spongekits.stats.StatType;
 import net.spongekits.util.NumberFormatMode;
 import net.spongekits.util.NumberUtil;
@@ -473,5 +475,77 @@ public final class PluginConfig {
     /** Text used by {@code %sponge_rank_<stat>%} when the player has no account yet. */
     public String placeholderUnranked() {
         return string("placeholders.unranked", "-");
+    }
+
+    // ------------------------------------------------------------------ mines
+
+    /** Blocks placed per tick while a mine resets, clamped to 1-100,000. */
+    public int mineBlocksPerTick() {
+        return clamp(getInt("mine.settings.blocks-per-tick", 4000), 1, 100_000);
+    }
+
+    /** Largest mine volume that can be created, clamped to 1-{@value Mine#MAX_VOLUME_LIMIT}. */
+    public int mineMaxVolume() {
+        return clamp(getInt("mine.settings.max-volume", 1_000_000), 1, Mine.MAX_VOLUME_LIMIT);
+    }
+
+    /** Whether players inside a mine are teleported to its top before blocks are placed. */
+    public boolean mineTeleportPlayers() {
+        return getBoolean("mine.settings.teleport-players", true);
+    }
+
+    /** Whether the reset broadcast is sent to online players when a reset starts. */
+    public boolean mineBroadcastEnabled() {
+        return getBoolean("mine.settings.broadcast-enabled", true);
+    }
+
+    /** Format of countdowns such as {@code %sponge_mine_<name>_time%}. */
+    public MineTime.Format mineCountdownFormat() {
+        return parseMineFormat(string("mine.formats.countdown", "CLOCK"), "mine.formats.countdown", MineTime.Format.CLOCK);
+    }
+
+    /** Format of total reset intervals such as {@code %sponge_mine_<name>_interval%}. */
+    public MineTime.Format mineIntervalFormat() {
+        return parseMineFormat(string("mine.formats.interval", "UNITS"), "mine.formats.interval", MineTime.Format.UNITS);
+    }
+
+    private MineTime.Format parseMineFormat(String raw, String path, MineTime.Format fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        return switch (raw.trim().toUpperCase(Locale.ROOT)) {
+            case "CLOCK" -> MineTime.Format.CLOCK;
+            case "UNITS" -> MineTime.Format.UNITS;
+            default -> {
+                plugin.getLogger().warning("Unknown value '" + raw + "' for " + path + ". Using " + fallback + ".");
+                yield fallback;
+            }
+        };
+    }
+
+    private String mineUnit(String unit, String fallback) {
+        return string("mine.formats.units." + unit, fallback);
+    }
+
+    /** Remaining mine countdown with the configured {@code mine.formats.countdown} format. */
+    public String formatMineCountdown(long totalSeconds) {
+        return MineTime.format(totalSeconds, mineCountdownFormat(), false,
+                mineUnit("days", "d"), mineUnit("hours", "h"), mineUnit("minutes", "m"), mineUnit("seconds", "s"));
+    }
+
+    /** Total mine reset interval with the configured {@code mine.formats.interval} format. */
+    public String formatMineInterval(long totalSeconds) {
+        return MineTime.format(totalSeconds, mineIntervalFormat(), true,
+                mineUnit("days", "d"), mineUnit("hours", "h"), mineUnit("minutes", "m"), mineUnit("seconds", "s"));
+    }
+
+    /** Fallback text for mine placeholders and messages when a mine has no timer. */
+    public String mineNoTimer() {
+        return string("mine.placeholders.no-timer", "--:--");
+    }
+
+    /** Fallback text for the block list of a mine that has no blocks set. */
+    public String mineNoBlocks() {
+        return string("mine.messages.list.no-blocks", "not set");
     }
 }
