@@ -191,10 +191,27 @@ public final class EconomyManager {
      * never re-sort the accounts.
      */
     public synchronized List<StatEntry> getLeaderboard(StatType type) {
+        return leaderboard(type).entries();
+    }
+
+    /**
+     * Returns the current rank of a player on one leaderboard, or {@code 0} when the player has
+     * no account. Rank {@code 1} is the highest value. Ranks are cached together with the sorted
+     * leaderboard, so scoreboard placeholders stay cheap even when they refresh every tick.
+     */
+    public synchronized int getRank(UUID uuid, StatType type) {
+        if (uuid == null || !accounts.containsKey(uuid)) {
+            return 0;
+        }
+        Integer rank = leaderboard(type).ranks().get(uuid);
+        return rank == null ? 0 : rank;
+    }
+
+    private CachedLeaderboard leaderboard(StatType type) {
         long now = System.currentTimeMillis();
         CachedLeaderboard cached = leaderboardCache.get(type);
         if (cached != null && now < cached.expiresAt()) {
-            return cached.entries();
+            return cached;
         }
         List<StatEntry> entries = new ArrayList<>(accounts.size());
         for (Map.Entry<UUID, Account> entry : accounts.entrySet()) {
@@ -204,10 +221,15 @@ public final class EconomyManager {
         entries.sort(Comparator.comparingLong(StatEntry::value).reversed()
                 .thenComparing(StatEntry::name, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(entry -> entry.uuid().toString()));
+        Map<UUID, Integer> ranks = new HashMap<>(Math.max(16, entries.size() * 2));
+        for (int i = 0; i < entries.size(); i++) {
+            ranks.put(entries.get(i).uuid(), i + 1);
+        }
         List<StatEntry> snapshot = Collections.unmodifiableList(entries);
         long ttl = type == StatType.PLAYTIME ? PLAYTIME_CACHE_MILLIS : LEADERBOARD_CACHE_MILLIS;
-        leaderboardCache.put(type, new CachedLeaderboard(snapshot, now + ttl));
-        return snapshot;
+        CachedLeaderboard built = new CachedLeaderboard(snapshot, Collections.unmodifiableMap(ranks), now + ttl);
+        leaderboardCache.put(type, built);
+        return built;
     }
 
     private long statValue(UUID uuid, Account account, StatType type) {
@@ -576,7 +598,7 @@ public final class EconomyManager {
         }
     }
 
-    private record CachedLeaderboard(List<StatEntry> entries, long expiresAt) {
+    private record CachedLeaderboard(List<StatEntry> entries, Map<UUID, Integer> ranks, long expiresAt) {
     }
 
     private record PlaytimeSession(long baselineTicks) {

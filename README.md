@@ -5,7 +5,8 @@ needs no Vault and no other economy plugin: player balances are stored in a flat
 can be withdrawn as tagged items and deposited back, players can spend coins in a configurable
 shop, and every player kill in PvP pays the killer **+1 coin**. It also tracks persistent `kills`,
 `deaths`, `baltop` and `playtime` stats, with an animated leaderboard GUI and a
-packet-personalized 3D leaderboard hologram for every stat.
+packet-personalized 3D leaderboard hologram for every stat. When PlaceholderAPI is installed,
+SpongeKits also provides `%sponge_...%` placeholders for player stats, ranks and the top 100.
 
 ## Features
 
@@ -51,11 +52,15 @@ packet-personalized 3D leaderboard hologram for every stat.
 - **Safe storage**: asynchronous saves on a single background thread, atomic file replacement and a
   final synchronous save on shutdown. Holograms live in `holograms.yml`; restarts and chunk
   reloads never duplicate or lose them.
+- **PlaceholderAPI (optional)**: when PlaceholderAPI is installed, SpongeKits registers the `sponge`
+  expansion for online and offline players. It provides balance, kills, deaths, KDR, playtime,
+  leaderboard ranks and the top 100 of every stat. The plugin starts and runs normally without
+  PlaceholderAPI.
 
 ## Download
 
-- **Direct jar (recommended):** open the [latest release](https://github.com/49TB/Spongekits/releases/latest)
-  and download `SpongeKits-1.0.0.jar`. The release asset is the plain jar file, not a zip archive.
+- **Direct jar (recommended):** open the [v1.5.0 release](https://github.com/49TB/Spongekits/releases/tag/v1.5.0)
+  and download `SpongeKits-1.5.0.jar`. The release asset is the plain jar file, not a zip archive.
 - **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
   the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
   tools flag that zip. If that happens, use the release asset instead.
@@ -64,6 +69,8 @@ packet-personalized 3D leaderboard hologram for every stat.
 
 - Paper **1.21.11** (also works on forks that provide the same API)
 - Java **21**
+- Optional: PlaceholderAPI **2.11.6** for `%sponge_...%` placeholders (`softdepend`; not needed for
+  any other feature)
 
 ## Commands
 
@@ -271,6 +278,76 @@ Your Money: 5
   display. If `holograms.yml` cannot be read, the reload reports failure and the previously loaded
   holograms stay active in memory.
 
+## PlaceholderAPI
+
+[PlaceholderAPI](https://www.spigotmc.org/resources/placeholderapi.6245/) is an optional
+soft-dependency. Install `PlaceholderAPI.jar` in the server's `plugins/` folder, start the server
+and SpongeKits registers its expansion automatically. Without PlaceholderAPI the plugin enables
+and works normally. SpongeKits is compiled against PlaceholderAPI `2.11.6` (`compileOnly`); the jar
+does not bundle PlaceholderAPI.
+
+- **Identifier:** `sponge` (for example `%sponge_bal%`).
+- **Persistent:** the expansion uses `persist() = true`, so `/papi reload` never unregisters it.
+  `/sponge reload` checks the expansion again and registers it again if needed, and picks up new
+  `config.yml` fallback texts immediately.
+- **Online and offline players:** every placeholder works for `Player` and `OfflinePlayer`
+  requests. Offline players are looked up by UUID in `balances.yml`; a player without an account
+  gets zero values and the unranked rank text.
+
+### Player placeholders
+
+| Placeholder | Example | Description |
+| --- | --- | --- |
+| `%sponge_bal%` | `23.4B` or `1,250` | Balance in the configured display format (`number-format.balance-mode`). |
+| `%sponge_bal_short%` | `23.4B` | Balance forced into compact `SHORT` format with `short-decimals`. |
+| `%sponge_bal_commas%` | `23,400,000,000` | Balance forced to thousands separators. |
+| `%sponge_bal_raw%` | `23400000000` | Exact balance number without separators. |
+| `%sponge_kills%` | `2,324` | PvP kills with commas. |
+| `%sponge_kills_raw%` | `2324` | Raw kill count. |
+| `%sponge_deaths%` | `412` | Deaths with commas. |
+| `%sponge_deaths_raw%` | `412` | Raw death count. |
+| `%sponge_kdr%` | `5.64` | Kills divided by deaths, rounded to 2 decimals. |
+| `%sponge_playtime%` | `266h`, `45m`, `42s` | Formatted playtime (hours, minutes or seconds). |
+| `%sponge_playtime_hours%` | `266` | Total playtime in whole hours. |
+| `%sponge_playtime_seconds%` | `957600` | Total playtime in raw seconds. |
+
+`%sponge_kdr%` never divides by zero: with `0` deaths every kill counts as one point, so `5` kills
+and `0` deaths give `5.00`, and `0` kills with `0` deaths give `0.00`. `kills`, `deaths` and
+playtime include live values while the player is online.
+
+### Rank placeholders
+
+| Placeholder | Description |
+| --- | --- |
+| `%sponge_rank_baltop%` | Player's rank on the balance leaderboard. |
+| `%sponge_rank_kills%` | Player's rank on the kills leaderboard. |
+| `%sponge_rank_deaths%` | Player's rank on the deaths leaderboard. |
+| `%sponge_rank_playtime%` | Player's rank on the playtime leaderboard. |
+
+Ranks start at `1`. A player with an account always has a rank (zero values are ranked last). A
+player without an account, or a request without a player, returns `placeholders.unranked`
+(default `-`). Ranks use the same cached leaderboard as the GUIs, so scoreboard lookups are cheap.
+
+### Top leaderboard placeholders
+
+`<stat>` is `baltop`, `kills`, `deaths` or `playtime`; `<rank>` is `1` to `100`:
+
+| Placeholder | Example | Description |
+| --- | --- | --- |
+| `%sponge_top_<stat>_<rank>_name%` | `%sponge_top_baltop_1_name%` -> `LetsHugo` | Name of the player at that rank. |
+| `%sponge_top_<stat>_<rank>_value%` | `%sponge_top_kills_1_value%` -> `2,324` | Formatted stat value at that rank. |
+| `%sponge_top_<stat>_<rank>_raw%` | `%sponge_top_kills_1_raw%` -> `2324` | Exact stat value at that rank. |
+
+Values use the same formatting as the GUIs and holograms: `baltop` follows
+`number-format.baltop-mode`, `kills` and `deaths` use commas, and `playtime` uses `Nh`, `Nm` or
+`Ns`. `_raw` values are plain numbers (`bal`, `kills`, `deaths` or seconds) without separators.
+Placeholders are case-insensitive.
+
+When a rank is empty the fallbacks from `config.yml` are used: `placeholders.empty-name`
+(default `---`) for `_name`, `placeholders.empty-value` (default `---`) for `_value`, and `0` for
+`_raw`. Ranks outside `1` to `100`, unknown stats and unknown placeholder names are left
+unchanged by PlaceholderAPI.
+
 ## Physical Coin Item
 
 Withdrawn coins are `GOLD_NUGGET` items. Their name and lore come from `coin-item.name` and
@@ -368,6 +445,8 @@ user-facing text and number setting:
 - **Shop GUI and messages:** `shop-gui` titles, category extra lore, item price and action lore,
   balance item, page arrows and back button; top-level `shop-purchased`, `shop-not-enough-coins`,
   `shop-inventory-full-dropped` and `shop-purchase-failed` messages.
+- **PlaceholderAPI fallbacks:** `placeholders.empty-name` (default `---`), `placeholders.empty-value`
+  (default `---`) and `placeholders.unranked` (default `-`).
 - **Number format:** `number-format.mode` (`SHORT` or `COMMAS`), `number-format.short-decimals`
   (0-4, trailing zeros are always removed), `number-format.balance-mode` and
   `number-format.baltop-mode` (each `DEFAULT`, `SHORT` or `COMMAS`). `baltop-mode` applies to
@@ -457,8 +536,10 @@ holograms:
 mvn -B -ntp clean package
 ```
 
-The plugin jar is written to `target/SpongeKits-1.0.0.jar`. Copy it into the server's `plugins/`
+The plugin jar is written to `target/SpongeKits-1.5.0.jar`. Copy it into the server's `plugins/`
 folder and restart the server. The build uses `-Xlint:all` and compiles without warnings.
+PlaceholderAPI `2.11.6` is a `provided` (compile-only) dependency, so it is not downloaded or
+bundled at runtime; install it on the server only if you want to use `%sponge_...%` placeholders.
 
 ## GitHub Actions
 
@@ -467,7 +548,9 @@ Actions tab):
 
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
-3. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
-4. Publishes the jar as a release asset on the rolling **latest** release
-   (`https://github.com/49TB/Spongekits/releases/latest`), so the plugin can be downloaded as a
-   plain `.jar` without the artifact zip.
+3. Reads the version from `pom.xml` (`1.5.0`).
+4. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
+5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.5.0**,
+   `https://github.com/49TB/Spongekits/releases/tag/v1.5.0`) and marks it as the latest release,
+   so the plugin can be downloaded as a plain `.jar` without the artifact zip. Older releases such
+   as the previous `latest` build stay online unchanged.

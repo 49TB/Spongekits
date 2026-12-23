@@ -12,6 +12,8 @@ import net.spongekits.economy.EconomyManager;
 import net.spongekits.economy.PlayerAccountListener;
 import net.spongekits.economy.YamlBalanceStore;
 import net.spongekits.hologram.HologramManager;
+import net.spongekits.hook.PlaceholderApiHook;
+import net.spongekits.hook.PlaceholderHook;
 import net.spongekits.leaderboard.LeaderboardGuiManager;
 import net.spongekits.shop.ShopConfig;
 import net.spongekits.shop.ShopGuiManager;
@@ -22,6 +24,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.io.File;
+import java.util.logging.Level;
 
 /**
  * SpongeKits: a standalone virtual and physical coin economy with stat tracking, leaderboard
@@ -32,9 +35,11 @@ public final class SpongeKitsPlugin extends JavaPlugin {
     /** Playtime is written to disk every 60 seconds (1200 ticks) while players are online. */
     private static final long PLAYTIME_FLUSH_PERIOD_TICKS = 1200L;
 
+    private PluginConfig config;
     private EconomyManager economy;
     private LeaderboardGuiManager leaderboardGuis;
     private HologramManager hologramManager;
+    private PlaceholderHook placeholderHook;
     private BukkitTask guiRefreshTask;
     private BukkitTask playtimeTask;
 
@@ -44,7 +49,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         if (!new File(getDataFolder(), "shop.yml").exists()) {
             saveResource("shop.yml", false);
         }
-        PluginConfig config = new PluginConfig(this);
+        config = new PluginConfig(this);
         if (!config.reload()) {
             getLogger().severe("Could not load config.yml. Using the built-in defaults until the file is fixed and /sponge reload succeeds.");
         }
@@ -61,6 +66,9 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             economy.startPlaytimeSession(online);
         }
 
+        placeholderHook = null;
+        refreshPlaceholderHook();
+
         BankService bankService = new BankService(economy, coins);
         BankGuiManager bankGuis = new BankGuiManager(economy, bankService, config);
         HeadProfileCache headProfiles = new HeadProfileCache(this);
@@ -75,7 +83,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             return;
         }
         SpongeCommand commandHandler = new SpongeCommand(economy, bankGuis, leaderboardGuis, shopGuis,
-                hologramManager, config, shopConfig);
+                hologramManager, this::refreshPlaceholderHook, config, shopConfig);
         command.setExecutor(commandHandler);
         command.setTabCompleter(commandHandler);
 
@@ -98,8 +106,34 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         getLogger().info("SpongeKits enabled. Balances and stats are stored in balances.yml, holograms in holograms.yml, settings in config.yml and shop data in shop.yml.");
     }
 
+    /**
+     * Makes sure the optional PlaceholderAPI expansion exists and is registered. Called on enable
+     * and again on every {@code /sponge reload}, so the expansion is also picked up when
+     * PlaceholderAPI is enabled after SpongeKits. Safe to call when PlaceholderAPI is absent.
+     */
+    private void refreshPlaceholderHook() {
+        if (placeholderHook != null) {
+            placeholderHook.register();
+            return;
+        }
+        if (config == null || !getServer().getPluginManager().isPluginEnabled(PlaceholderApiHook.PLUGIN_NAME)) {
+            return;
+        }
+        try {
+            PlaceholderHook hook = new PlaceholderApiHook(this, economy, config);
+            hook.register();
+            placeholderHook = hook;
+        } catch (LinkageError | RuntimeException e) {
+            getLogger().log(Level.WARNING, "PlaceholderAPI is installed, but the SpongeKits placeholder expansion could not be loaded. Placeholders are disabled.", e);
+        }
+    }
+
     @Override
     public void onDisable() {
+        if (placeholderHook != null) {
+            placeholderHook.unregister();
+            placeholderHook = null;
+        }
         if (hologramManager != null) {
             hologramManager.shutdown();
             hologramManager = null;

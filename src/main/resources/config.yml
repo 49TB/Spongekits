@@ -401,6 +401,42 @@ leaderboard-hologram:
       remove-hover: "<gray>Remove hologram <white>{id}</white>."
 
 # ------------------------------------------------------------
+# PlaceholderAPI placeholders (%sponge_...%)
+# ------------------------------------------------------------
+# When PlaceholderAPI is installed, SpongeKits registers the expansion "sponge".
+# It works for online and offline players and stays registered through /papi reload.
+#
+# Player placeholders:
+#   %sponge_bal%              balance in the configured display format (balance-mode)
+#   %sponge_bal_short%        balance in compact SHORT format (for example 23.4B)
+#   %sponge_bal_commas%       balance with commas (for example 23,400,000,000)
+#   %sponge_bal_raw%          exact balance number without separators
+#   %sponge_kills%            kills with commas (for example 2,324)
+#   %sponge_kills_raw%        raw kills number (for example 2324)
+#   %sponge_deaths%           deaths with commas (for example 412)
+#   %sponge_deaths_raw%       raw deaths number (for example 412)
+#   %sponge_kdr%              kills divided by deaths, rounded to 2 decimals (5.00 with 0 deaths)
+#   %sponge_playtime%         playtime as 266h, 45m or 42s
+#   %sponge_playtime_hours%   whole hours of playtime (for example 266)
+#   %sponge_playtime_seconds% total playtime in seconds
+#
+# Rank placeholders (baltop, kills, deaths or playtime):
+#   %sponge_rank_<stat>%      the player's rank on that leaderboard, or "unranked" below
+#
+# Top placeholders (<stat> = baltop, kills, deaths or playtime; <rank> = 1 to 100):
+#   %sponge_top_<stat>_<rank>_name%   player name at that rank
+#   %sponge_top_<stat>_<rank>_value%  formatted stat value at that rank
+#   %sponge_top_<stat>_<rank>_raw%    exact stat value at that rank
+placeholders:
+  # Shown by %sponge_top_<stat>_<rank>_name% when that rank is empty.
+  empty-name: "---"
+  # Shown by %sponge_top_<stat>_<rank>_value% when that rank is empty.
+  # The raw placeholder returns 0 for an empty rank.
+  empty-value: "---"
+  # Shown by %sponge_rank_<stat>% when the player has no account yet.
+  unranked: "-"
+
+# ------------------------------------------------------------
 # Shop GUI (/sponge shop)
 # ------------------------------------------------------------
 # Categories, items, prices, enchantments, potion types and commands

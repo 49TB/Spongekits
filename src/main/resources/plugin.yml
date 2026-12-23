@@ -1,11 +1,13 @@
 name: SpongeKits
-version: '${project.version}'
+version: '1.5.0'
 main: net.spongekits.SpongeKitsPlugin
 api-version: '1.21.11'
 authors:
   - SpongeKits
-description: Standalone virtual and physical coin economy with an interactive bank GUI, shop, stat leaderboards, customizable holograms and configurable messages.
+description: Standalone virtual and physical coin economy with an interactive bank GUI, shop, stat leaderboards, customizable holograms, configurable messages and optional PlaceholderAPI placeholders.
 website: https://spongekits.net
+softdepend:
+  - PlaceholderAPI
 
 commands:
   sponge:

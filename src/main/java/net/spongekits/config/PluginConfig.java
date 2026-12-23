@@ -42,12 +42,14 @@ public final class PluginConfig {
 
     private final Plugin plugin;
     private final YamlConfiguration defaults = new YamlConfiguration();
-    private YamlConfiguration config = new YamlConfiguration();
-    private NumberFormatMode globalMode = NumberFormatMode.SHORT;
-    private NumberFormatMode balanceMode = NumberFormatMode.SHORT;
-    private NumberFormatMode baltopMode = NumberFormatMode.SHORT;
-    private int shortDecimals = 2;
-    private Component prefix = Component.empty();
+    // Reloaded on the main thread, but read by placeholder requests that may arrive from
+    // other threads (for example scoreboard plugins), so the reloaded fields are volatile.
+    private volatile YamlConfiguration config = new YamlConfiguration();
+    private volatile NumberFormatMode globalMode = NumberFormatMode.SHORT;
+    private volatile NumberFormatMode balanceMode = NumberFormatMode.SHORT;
+    private volatile NumberFormatMode baltopMode = NumberFormatMode.SHORT;
+    private volatile int shortDecimals = 2;
+    private volatile Component prefix = Component.empty();
 
     public PluginConfig(Plugin plugin) {
         this.plugin = plugin;
@@ -204,6 +206,11 @@ public final class PluginConfig {
         return format(value, FormatContext.BALTOP);
     }
 
+    /** Compact SHORT format with the configured decimals, whatever the display mode is. */
+    public String formatShort(long value) {
+        return NumberUtil.formatShort(value, shortDecimals);
+    }
+
     /** Exact number with thousands separators, independent of the display mode. */
     public String raw(long value) {
         return NumberUtil.formatCommas(value);
@@ -347,5 +354,22 @@ public final class PluginConfig {
         double min = hologramMinScale();
         double value = getDouble("leaderboard-hologram.max-scale", 5.0);
         return Double.isFinite(value) && value >= min && value <= 100.0 ? value : Math.max(min, 5.0);
+    }
+
+    // ------------------------------------------------------------------ PlaceholderAPI fallbacks
+
+    /** Text used by {@code %sponge_top_<stat>_<rank>_name%} when that rank is empty. */
+    public String placeholderEmptyName() {
+        return string("placeholders.empty-name", "---");
+    }
+
+    /** Text used by {@code %sponge_top_<stat>_<rank>_value%} when that rank is empty. */
+    public String placeholderEmptyValue() {
+        return string("placeholders.empty-value", "---");
+    }
+
+    /** Text used by {@code %sponge_rank_<stat>%} when the player has no account yet. */
+    public String placeholderUnranked() {
+        return string("placeholders.unranked", "-");
     }
 }

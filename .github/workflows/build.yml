@@ -28,6 +28,10 @@ jobs:
       - name: Build with Maven
         run: mvn -B -ntp clean package
 
+      - name: Read plugin version
+        id: version
+        run: echo "version=$(mvn -B -ntp help:evaluate -Dexpression=project.version -q -DforceStdout)" >> "$GITHUB_OUTPUT"
+
       - name: Upload plugin jar
         uses: actions/upload-artifact@v7
         with:
@@ -35,14 +39,16 @@ jobs:
           path: target/SpongeKits-*.jar
           if-no-files-found: error
 
-      - name: Publish latest release with the plugin jar
+      - name: Publish v${{ steps.version.outputs.version }} release with the plugin jar
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest target/SpongeKits-*.jar \
+          TAG="v${VERSION}"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" "target/SpongeKits-${VERSION}.jar" \
             --target "$GITHUB_SHA" \
-            --title "SpongeKits latest build" \
+            --title "SpongeKits v${VERSION}" \
             --latest \
-            --notes "Automatic build of SpongeKits from commit $GITHUB_SHA on main. Download SpongeKits-1.0.0.jar below and put it in your server's plugins folder. Includes coin balances, persistent kills, deaths, baltop and playtime stats, paginated leaderboard GUIs for every stat, packet-personalized 3D leaderboard holograms saved in holograms.yml, a paginated /sponge shop, the bank, configurable config.yml text, shorthand amounts (1k, 1.5m, 2b, 1t), SHORT/COMMAS number display and /sponge reload."
+            --notes "Release v${VERSION} of SpongeKits from commit $GITHUB_SHA on main. Download SpongeKits-${VERSION}.jar below and put it in your server's plugins folder. Includes coin balances, persistent kills, deaths, baltop and playtime stats, paginated leaderboard GUIs for every stat, packet-personalized 3D leaderboard holograms saved in holograms.yml, a paginated /sponge shop, the bank, configurable config.yml text, shorthand amounts (1k, 1.5m, 2b, 1t), SHORT/COMMAS number display, optional PlaceholderAPI placeholders (%sponge_...%) and /sponge reload."

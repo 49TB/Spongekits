@@ -6,11 +6,11 @@
 
     <groupId>net.spongekits</groupId>
     <artifactId>spongekits</artifactId>
-    <version>1.0.0</version>
+    <version>1.5.0</version>
     <packaging>jar</packaging>
 
     <name>SpongeKits</name>
-    <description>Standalone virtual and physical coin economy with an interactive bank GUI, configurable shop, stat leaderboards, customizable holograms and configurable messages.</description>
+    <description>Standalone virtual and physical coin economy with an interactive bank GUI, configurable shop, stat leaderboards, customizable holograms, configurable messages and optional PlaceholderAPI placeholders.</description>
     <url>https://spongekits.net</url>
 
     <properties>
@@ -31,6 +31,13 @@
                 <enabled>true</enabled>
             </snapshots>
         </repository>
+        <repository>
+            <id>placeholderapi</id>
+            <url>https://repo.extendedclip.com/releases/</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+        </repository>
     </repositories>
 
     <dependencies>
@@ -41,6 +48,26 @@
             <version>${paper.version}</version>
             <scope>provided</scope>
         </dependency>
+        <!-- Optional at runtime: only used when PlaceholderAPI is installed on the server. -->
+        <dependency>
+            <groupId>me.clip</groupId>
+            <artifactId>placeholderapi</artifactId>
+            <version>2.11.6</version>
+            <scope>provided</scope>
+            <exclusions>
+                <!-- Use the newer annotations library already present through Paper. -->
+                <exclusion>
+                    <groupId>org.jetbrains</groupId>
+                    <artifactId>annotations</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.jetbrains</groupId>
+            <artifactId>annotations</artifactId>
+            <version>26.0.2</version>
+            <scope>provided</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -48,17 +75,6 @@
         <resources>
             <resource>
                 <directory>src/main/resources</directory>
-                <filtering>true</filtering>
-                <includes>
-                    <include>plugin.yml</include>
-                </includes>
-            </resource>
-            <resource>
-                <directory>src/main/resources</directory>
-                <filtering>false</filtering>
-                <excludes>
-                    <exclude>plugin.yml</exclude>
-                </excludes>
             </resource>
         </resources>
         <plugins>

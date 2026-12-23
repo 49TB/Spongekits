@@ -53,17 +53,20 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     private final LeaderboardGuiManager leaderboardGuis;
     private final ShopGuiManager shopGuis;
     private final HologramManager hologramManager;
+    /** Re-checks and registers the optional PlaceholderAPI expansion after a reload. */
+    private final Runnable placeholderRefresh;
     private final PluginConfig config;
     private final ShopConfig shopConfig;
 
     public SpongeCommand(EconomyManager economy, BankGuiManager bankGuis, LeaderboardGuiManager leaderboardGuis,
-                         ShopGuiManager shopGuis, HologramManager hologramManager, PluginConfig config,
-                         ShopConfig shopConfig) {
+                         ShopGuiManager shopGuis, HologramManager hologramManager, Runnable placeholderRefresh,
+                         PluginConfig config, ShopConfig shopConfig) {
         this.economy = economy;
         this.bankGuis = bankGuis;
         this.leaderboardGuis = leaderboardGuis;
         this.shopGuis = shopGuis;
         this.hologramManager = hologramManager;
+        this.placeholderRefresh = placeholderRefresh;
         this.config = config;
         this.shopConfig = shopConfig;
     }
@@ -417,6 +420,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         boolean configLoaded = config.reload();
         boolean shopLoaded = shopConfig.reload();
         boolean hologramsLoaded = hologramManager.reloadAll();
+        placeholderRefresh.run();
         bankGuis.refreshOpenGuis();
         leaderboardGuis.reloadOpenGuis();
         shopGuis.reloadOpenGuis();
