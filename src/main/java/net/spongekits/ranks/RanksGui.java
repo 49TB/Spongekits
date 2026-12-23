@@ -122,6 +122,7 @@ public final class RanksGui implements InventoryHolder {
         slotRanks.clear();
         storeUrl = safeUrl(config.string("ranks-gui.store-url", DEFAULT_STORE_URL), DEFAULT_STORE_URL);
         TagResolver[] resolvers = {Placeholder.unparsed("player", owner.getName())};
+        // Read fresh on every open; Text.parse accepts MiniMessage tags and legacy color codes.
         String title = config.string("ranks-gui.title");
         Inventory menu = Bukkit.createInventory(this, SIZE, Text.parse(title, resolvers));
 

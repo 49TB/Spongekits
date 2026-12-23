@@ -51,6 +51,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             saveResource("shop.yml", false);
         }
         config = new PluginConfig(this);
+        // reload() merges new keys from the bundled config.yml into an existing config.yml.
         if (!config.reload()) {
             getLogger().severe("Could not load config.yml. Using the built-in defaults until the file is fixed and /sponge reload succeeds.");
         }

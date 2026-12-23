@@ -7,6 +7,7 @@
 # Both formats can be mixed in the same text.
 # Placeholders in braces, such as {player}, are replaced by the plugin.
 # Reload live with /sponge reload (permission: sponge.admin).
+# New default keys are added to an existing config.yml automatically on startup and /sponge reload.
 
 # Text placed in front of chat messages. Set to "" to turn the prefix off.
 prefix: "<gradient:#FFE090:#FFC326><bold>SpongeKits</bold></gradient> <dark_gray>»</dark_gray> "

@@ -8,6 +8,7 @@ import net.spongekits.util.NumberFormatMode;
 import net.spongekits.util.NumberUtil;
 import net.spongekits.util.Text;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Display;
@@ -76,12 +77,24 @@ public final class PluginConfig {
     }
 
     /**
-     * Reads {@code config.yml} again. On failure the previous settings stay active.
+     * Reads {@code config.yml} again. Before loading, every key that exists in the bundled
+     * {@code config.yml} but is missing from the server's file is added to the file and saved.
+     * Existing values and comments are kept, so updating the plugin adds new
+     * sections such as {@code ranks-gui} without touching customized messages. On failure the
+     * previous settings stay active.
      *
      * @return {@code true} when the new file was loaded
      */
     public boolean reload() {
         File file = new File(plugin.getDataFolder(), "config.yml");
+        if (!file.exists()) {
+            try {
+                plugin.saveResource("config.yml", false);
+            } catch (IllegalArgumentException e) {
+                plugin.getLogger().log(Level.SEVERE, "Could not write the default config.yml", e);
+                return false;
+            }
+        }
         YamlConfiguration loaded = new YamlConfiguration();
         try {
             loaded.load(file);
@@ -89,10 +102,70 @@ public final class PluginConfig {
             plugin.getLogger().log(Level.SEVERE, "Could not load config.yml. Keeping the previous settings.", e);
             return false;
         }
+        int added = mergeMissingKeys(loaded, defaults);
+        if (added > 0) {
+            try {
+                loaded.save(file);
+                plugin.getLogger().info("Added " + added + " missing default key(s) from the bundled config.yml to config.yml.");
+            } catch (IOException e) {
+                plugin.getLogger().log(Level.WARNING, "Could not save the missing default keys to config.yml. They are active now and will be written on the next successful start or reload.", e);
+            }
+        }
         loaded.setDefaults(defaults);
         this.config = loaded;
         applySettings();
         return true;
+    }
+
+    /**
+     * Copies every key from {@code source} that is missing in {@code target} into {@code target}.
+     * Values that already exist in {@code target} are never changed, and comments of newly added
+     * keys are copied from the bundled defaults.
+     *
+     * @return the number of added keys, including sections
+     */
+    private int mergeMissingKeys(ConfigurationSection target, ConfigurationSection source) {
+        int added = 0;
+        for (String key : source.getKeys(false)) {
+            if (source.isConfigurationSection(key)) {
+                ConfigurationSection sourceChild = source.getConfigurationSection(key);
+                ConfigurationSection targetChild = target.getConfigurationSection(key);
+                if (targetChild == null) {
+                    if (target.contains(key)) {
+                        // The server owner replaced this section with a plain value: keep it.
+                        plugin.getLogger().warning("config.yml key '" + fullPath(target, key)
+                                + "' is not a section. Its value in the file is kept and the bundled defaults are used for it in memory.");
+                        continue;
+                    }
+                    targetChild = target.createSection(key);
+                    copyComments(source, key, target, key);
+                    added++;
+                }
+                added += mergeMissingKeys(targetChild, sourceChild);
+            } else if (!target.contains(key)) {
+                target.set(key, source.get(key));
+                copyComments(source, key, target, key);
+                added++;
+            }
+        }
+        return added;
+    }
+
+    private static String fullPath(ConfigurationSection section, String key) {
+        String parent = section.getCurrentPath();
+        return parent.isEmpty() ? key : parent + "." + key;
+    }
+
+    private static void copyComments(ConfigurationSection source, String sourceKey,
+                                     ConfigurationSection target, String targetKey) {
+        List<String> comments = source.getComments(sourceKey);
+        if (!comments.isEmpty()) {
+            target.setComments(targetKey, comments);
+        }
+        List<String> inlineComments = source.getInlineComments(sourceKey);
+        if (!inlineComments.isEmpty()) {
+            target.setInlineComments(targetKey, inlineComments);
+        }
     }
 
     private void applySettings() {

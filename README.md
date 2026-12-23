@@ -66,8 +66,8 @@ editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also prov
 
 ## Download
 
-- **Direct jar (recommended):** open the [v1.6.0 release](https://github.com/49TB/Spongekits/releases/tag/v1.6.0)
-  and download `SpongeKits-1.6.0.jar`. The release asset is the plain jar file, not a zip archive.
+- **Direct jar (recommended):** open the [v1.6.1 release](https://github.com/49TB/Spongekits/releases/tag/v1.6.1)
+  and download `SpongeKits-1.6.1.jar`. The release asset is the plain jar file, not a zip archive.
 - **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
   the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
   tools flag that zip. If that happens, use the release asset instead.
@@ -456,7 +456,10 @@ Row 3: [BUY] [BUY] [BUY] [BUY] [BUY]    [BUY] [BUY]     [BUY] [BUY]
 - **All text and items editable:** `ranks-gui` in `config.yml` controls the title, `store-url`,
   `click-message`, `click-message-hover`, the filler `material`, `name` and `lore`, and for each
   of `iron`, `gold`, `diamond` and `sponge` the `slot`, `material`, `glint`, `name`, `lore` and
-  optional `url`. `/sponge reload` rebuilds an open Rank Info menu with the new texts.
+  optional `url`. The title accepts MiniMessage (`<gold>`, `<gradient>`) and legacy colors
+  (`&#RRGGBB`, `&6`). After `/sponge reload`, the title, filler pane and all four rank items are
+  read fresh from `config.yml` every time the menu opens, so edits apply the next time
+  `/sponge ranks` runs; an open menu is also rebuilt during the reload.
 
 ## Anti-Dupe and Protections
 
@@ -485,7 +488,12 @@ Row 3: [BUY] [BUY] [BUY] [BUY] [BUY]    [BUY] [BUY]     [BUY] [BUY]
 ## Configuration
 
 On first start the plugin creates `plugins/SpongeKits/config.yml`, a commented file with every
-user-facing text and number setting:
+user-facing text and number setting. When you update SpongeKits, any keys that are new in the
+bundled `config.yml` (for example a new `ranks-gui` section) are added to your existing
+`plugins/SpongeKits/config.yml` automatically on startup and on `/sponge reload`. Existing values,
+customized messages and comments are kept, and the console logs how many keys were added.
+
+The file contains:
 
 - **General and economy messages:** `prefix`, `no-permission`, `player-only`, `player-not-found`,
   `invalid-amount`, `not-enough-coins`, `cannot-pay-self`, `reload-success`, `kill-reward`,
@@ -540,9 +548,10 @@ minecarts, are delivered as several stacks that add up to the configured amount.
 entries are skipped with a warning in the server console.
 
 Edit the files, then run `/sponge reload` in game or from the console (requires `sponge.admin`).
-Changes apply immediately to messages, new items, open bank menus, open leaderboard menus, open
-Rank Info menus, open shop menus and holograms (`config.yml` and `holograms.yml` are read again
-and every display is rebuilt). If `config.yml`, `shop.yml` or `holograms.yml` has a YAML error, the reload fails with
+Missing default keys are added to `config.yml` during the reload, and existing values and
+comments are kept. Changes apply immediately to messages, new items, open bank menus, open
+leaderboard menus, open Rank Info menus, open shop menus and holograms (`config.yml` and
+`holograms.yml` are read again and every display is rebuilt). If `config.yml`, `shop.yml` or `holograms.yml` has a YAML error, the reload fails with
 a clear message and the previous settings stay active; the error is written to the server console.
 
 ## Storage
@@ -608,7 +617,7 @@ holograms:
 mvn -B -ntp clean package
 ```
 
-The plugin jar is written to `target/SpongeKits-1.6.0.jar`. Copy it into the server's `plugins/`
+The plugin jar is written to `target/SpongeKits-1.6.1.jar`. Copy it into the server's `plugins/`
 folder and restart the server. The build uses `-Xlint:all` and compiles without warnings.
 PlaceholderAPI `2.11.6` is a `provided` (compile-only) dependency, so it is not downloaded or
 bundled at runtime; install it on the server only if you want to use `%sponge_...%` placeholders.
@@ -620,9 +629,9 @@ Actions tab):
 
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
-3. Reads the version from `pom.xml` (`1.6.0`).
+3. Reads the version from `pom.xml` (`1.6.1`).
 4. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
-5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.6.0**,
-   `https://github.com/49TB/Spongekits/releases/tag/v1.6.0`) and marks it as the latest release,
+5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.6.1**,
+   `https://github.com/49TB/Spongekits/releases/tag/v1.6.1`) and marks it as the latest release,
    so the plugin can be downloaded as a plain `.jar` without the artifact zip. Older releases such
    as the previous `latest` build stay online unchanged.
