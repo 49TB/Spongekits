@@ -46,6 +46,31 @@ public final class Mine {
         }
     }
 
+    /** Reset announcements that a mine can override in mines.yml. */
+    public enum ResetMessage {
+        BROADCAST("reset-broadcast", "mines.reset-broadcast"),
+        MANUAL("reset-manual", "mines.reset-manual"),
+        ACTIONBAR("reset-actionbar", "mines.reset-actionbar");
+
+        private final String key;
+        private final String configPath;
+
+        ResetMessage(String key, String configPath) {
+            this.key = key;
+            this.configPath = configPath;
+        }
+
+        /** Field name in mines.yml and setting name in {@code /sponge mine broadcast}. */
+        public String key() {
+            return key;
+        }
+
+        /** Global config.yml path used when the mine has no override. */
+        public String configPath() {
+            return configPath;
+        }
+    }
+
     private final String name;
     private final String worldName;
     private final int minX;
@@ -56,6 +81,11 @@ public final class Mine {
     private final int maxZ;
 
     private volatile String permission;
+    private volatile Boolean broadcastResetOverride;
+    private volatile Double resetRadiusOverride;
+    private volatile String resetBroadcastOverride;
+    private volatile String resetManualOverride;
+    private volatile String resetActionbarOverride;
     private volatile List<BlockWeight> composition = List.of();
     private volatile long timerSeconds;
     private volatile long nextResetAt;
@@ -178,6 +208,62 @@ public final class Mine {
             return "";
         }
         return PERMISSION_PATTERN.matcher(node).matches() ? node : null;
+    }
+
+    // ------------------------------------------------------------------ broadcast overrides
+
+    /** True/false override for {@code mines.broadcast-reset}, or {@code null} to use config.yml. */
+    public Boolean broadcastResetOverride() {
+        return broadcastResetOverride;
+    }
+
+    public void setBroadcastResetOverride(Boolean value) {
+        this.broadcastResetOverride = value;
+    }
+
+    /** Radius override in blocks for {@code mines.reset-radius}, or {@code null} to use config.yml. */
+    public Double resetRadiusOverride() {
+        return resetRadiusOverride;
+    }
+
+    /**
+     * Stores a normalized radius override: {@code 0} sends the broadcast globally, a positive
+     * value is at least 1 block. {@code null} or a non-finite value clears the override.
+     */
+    public void setResetRadiusOverride(Double radius) {
+        if (radius == null || !Double.isFinite(radius)) {
+            this.resetRadiusOverride = null;
+        } else if (radius <= 0.0) {
+            this.resetRadiusOverride = 0.0;
+        } else {
+            this.resetRadiusOverride = Math.max(1.0, radius);
+        }
+    }
+
+    /** Sets or clears the override of one reset message. {@code null} restores the config.yml text. */
+    public void setResetMessageOverride(ResetMessage message, String text) {
+        switch (message) {
+            case BROADCAST -> resetBroadcastOverride = text;
+            case MANUAL -> resetManualOverride = text;
+            case ACTIONBAR -> resetActionbarOverride = text;
+        }
+    }
+
+    /** Returns the override of one reset message, or {@code null} when the config.yml text is used. */
+    public String resetMessageOverride(ResetMessage message) {
+        return switch (message) {
+            case BROADCAST -> resetBroadcastOverride;
+            case MANUAL -> resetManualOverride;
+            case ACTIONBAR -> resetActionbarOverride;
+        };
+    }
+
+    public void clearBroadcastOverrides() {
+        broadcastResetOverride = null;
+        resetRadiusOverride = null;
+        resetBroadcastOverride = null;
+        resetManualOverride = null;
+        resetActionbarOverride = null;
     }
 
     /** Checks whether a block position lies inside this mine in the given world. */

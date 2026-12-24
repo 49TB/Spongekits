@@ -4,6 +4,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.spongekits.command.SpongeCommand;
 import net.spongekits.config.PluginConfig;
+import net.spongekits.util.Text;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
@@ -12,6 +13,7 @@ import org.bukkit.inventory.ItemStack;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -20,15 +22,20 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
- * Handles {@code /sponge mine <wand|create|set|timer|reset|permission|delete|list>} and its tab
- * completion. Every subcommand requires {@code sponge.admin}.
+ * Handles {@code /sponge mine <wand|create|set|timer|reset|permission|broadcast|delete|list>} and
+ * its tab completion. Every subcommand requires {@code sponge.admin}.
  */
 public final class MineCommand {
 
     private static final Pattern PERCENT_PATTERN = Pattern.compile("\\d+(?:\\.\\d+)?");
     private static final BigDecimal HUNDRED = new BigDecimal("100");
     private static final List<String> SUBCOMMANDS = List.of(
-            "wand", "create", "set", "timer", "reset", "permission", "delete", "list");
+            "wand", "create", "set", "timer", "reset", "permission", "broadcast", "delete", "list");
+    private static final List<String> BROADCAST_SETTINGS = buildBroadcastSettings();
+    private static final List<String> BROADCAST_SUGGESTIONS = buildBroadcastSuggestions();
+    private static final List<String> RADIUS_SUGGESTIONS = List.of("inherit", "0", "32", "64", "128");
+    private static final List<String> BOOLEAN_SUGGESTIONS = List.of("true", "false", "inherit");
+    private static final List<String> INHERIT_SUGGESTION = List.of("inherit");
     private static final List<String> TIME_SUGGESTIONS = List.of(
             "30s", "1m", "5m", "10m", "15m", "30m", "1h", "1h30m", "6h", "1d");
     private static final List<String> PERCENT_SUGGESTIONS = List.of(
@@ -44,6 +51,22 @@ public final class MineCommand {
             Map.entry("copper", "COPPER_ORE"),
             Map.entry("quartz", "NETHER_QUARTZ_ORE"));
     private static final List<String> BLOCK_SUGGESTIONS = buildBlockSuggestions();
+
+    private static List<String> buildBroadcastSettings() {
+        List<String> settings = new ArrayList<>();
+        settings.add("broadcast-reset");
+        settings.add("reset-radius");
+        for (Mine.ResetMessage message : Mine.ResetMessage.values()) {
+            settings.add(message.key());
+        }
+        return List.copyOf(settings);
+    }
+
+    private static List<String> buildBroadcastSuggestions() {
+        List<String> suggestions = new ArrayList<>(BROADCAST_SETTINGS);
+        suggestions.add("reset");
+        return List.copyOf(suggestions);
+    }
 
     private final MineManager mines;
     private final PluginConfig config;
@@ -61,7 +84,7 @@ public final class MineCommand {
             return;
         }
         if (args.length < 2) {
-            config.sendLines(sender, "mines.help");
+            sendHelp(sender);
             return;
         }
         switch (args[1].toLowerCase(Locale.ROOT)) {
@@ -71,9 +94,17 @@ public final class MineCommand {
             case "timer" -> handleTimer(sender, args);
             case "reset" -> handleReset(sender, args);
             case "permission" -> handlePermission(sender, args);
+            case "broadcast" -> handleBroadcast(sender, args);
             case "delete", "remove" -> handleDelete(sender, args);
             case "list" -> handleList(sender, args);
-            default -> config.sendLines(sender, "mines.help");
+            default -> sendHelp(sender);
+        }
+    }
+
+    private void sendHelp(CommandSender sender) {
+        config.sendLines(sender, "mines.help");
+        if (!config.string("mines.help-broadcast").isBlank()) {
+            config.sendRaw(sender, "mines.help-broadcast");
         }
     }
 
@@ -87,9 +118,23 @@ public final class MineCommand {
         String sub = args[1].toLowerCase(Locale.ROOT);
         if (args.length == 3) {
             return switch (sub) {
-                case "set", "timer", "reset", "permission", "delete", "remove" -> filter(mines.names(), args[2]);
+                case "set", "timer", "reset", "permission", "broadcast", "delete", "remove" -> filter(mines.names(), args[2]);
                 default -> List.of();
             };
+        }
+        if (sub.equals("broadcast")) {
+            if (args.length == 4) {
+                return filter(BROADCAST_SUGGESTIONS, args[3]);
+            }
+            if (args.length == 5) {
+                return switch (args[3].toLowerCase(Locale.ROOT)) {
+                    case "broadcast-reset" -> filter(BOOLEAN_SUGGESTIONS, args[4]);
+                    case "reset-radius" -> filter(RADIUS_SUGGESTIONS, args[4]);
+                    case "reset-broadcast", "reset-manual", "reset-actionbar" -> filter(INHERIT_SUGGESTION, args[4]);
+                    default -> List.of();
+                };
+            }
+            return List.of();
         }
         if (sub.equals("permission") && args.length == 4) {
             List<String> options = new ArrayList<>();
@@ -296,7 +341,10 @@ public final class MineCommand {
             sendWorldMissing(sender, mine);
             return;
         }
-        config.send(sender, "mines.reset-manual", mines.resetMessageResolvers(mine, outcome.movedPlayers()));
+        String manual = mines.effectiveResetMessage(mine, Mine.ResetMessage.MANUAL);
+        if (!manual.isBlank()) {
+            config.sendText(sender, manual, mines.resetMessageResolvers(mine, outcome.movedPlayers()));
+        }
     }
 
     private void handlePermission(CommandSender sender, String[] args) {
@@ -326,6 +374,158 @@ public final class MineCommand {
                 Placeholder.unparsed("mine", mine.name()),
                 Placeholder.unparsed("permission", mine.permissionText(config.minePermissionNone()))
         };
+    }
+
+    private void handleBroadcast(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sendUsage(sender, "mine-broadcast");
+            return;
+        }
+        Mine mine = requireMine(sender, args[2]);
+        if (mine == null) {
+            return;
+        }
+        if (args.length == 3) {
+            sendBroadcastInfo(sender, mine);
+            return;
+        }
+        String setting = args[3].toLowerCase(Locale.ROOT);
+        if (setting.equals("reset")) {
+            if (args.length != 4) {
+                sendUsage(sender, "mine-broadcast");
+                return;
+            }
+            mines.clearBroadcastOverrides(mine);
+            config.send(sender, "mines.broadcast-cleared", Placeholder.unparsed("mine", mine.name()));
+            return;
+        }
+        if (!BROADCAST_SETTINGS.contains(setting)) {
+            sendUsage(sender, "mine-broadcast");
+            return;
+        }
+        if (setting.equals("broadcast-reset")) {
+            if (args.length != 5) {
+                sendUsage(sender, "mine-broadcast");
+                return;
+            }
+            String raw = args[4];
+            if (raw.equalsIgnoreCase("inherit")) {
+                mines.setBroadcastReset(mine, null);
+                sendInherited(sender, mine, setting,
+                        Placeholder.unparsed("value", Boolean.toString(mines.effectiveBroadcastReset(mine))));
+            } else if (raw.equalsIgnoreCase("true") || raw.equalsIgnoreCase("false")) {
+                mines.setBroadcastReset(mine, Boolean.parseBoolean(raw));
+                sendUpdated(sender, mine, setting,
+                        Placeholder.unparsed("value", Boolean.toString(mines.effectiveBroadcastReset(mine))));
+            } else {
+                config.send(sender, "mines.invalid-boolean", Placeholder.unparsed("input", raw));
+            }
+            return;
+        }
+        if (setting.equals("reset-radius")) {
+            if (args.length != 5) {
+                sendUsage(sender, "mine-broadcast");
+                return;
+            }
+            String raw = args[4];
+            if (raw.equalsIgnoreCase("inherit")) {
+                mines.setResetRadius(mine, null);
+                sendInherited(sender, mine, setting,
+                        Placeholder.unparsed("value", formatRadius(mines.effectiveResetRadius(mine))));
+                return;
+            }
+            double parsed;
+            try {
+                parsed = Double.parseDouble(raw);
+            } catch (NumberFormatException e) {
+                parsed = Double.NaN;
+            }
+            if (!Double.isFinite(parsed) || parsed < 0.0) {
+                config.send(sender, "mines.invalid-radius", Placeholder.unparsed("input", raw));
+                return;
+            }
+            mines.setResetRadius(mine, parsed);
+            sendUpdated(sender, mine, setting,
+                    Placeholder.unparsed("value", formatRadius(mines.effectiveResetRadius(mine))));
+            return;
+        }
+        if (args.length < 5) {
+            sendUsage(sender, "mine-broadcast");
+            return;
+        }
+        Mine.ResetMessage message = resetMessage(setting);
+        if (message == null) {
+            sendUsage(sender, "mine-broadcast");
+            return;
+        }
+        String value = String.join(" ", Arrays.copyOfRange(args, 4, args.length)).trim();
+        if (value.equalsIgnoreCase("inherit")) {
+            mines.setResetMessage(mine, message, null);
+            sendInherited(sender, mine, setting,
+                    messageValue(mines.effectiveResetMessage(mine, message)));
+            return;
+        }
+        if (value.isEmpty()) {
+            sendUsage(sender, "mine-broadcast");
+            return;
+        }
+        mines.setResetMessage(mine, message, value);
+        sendUpdated(sender, mine, setting, messageValue(value));
+    }
+
+    private void sendBroadcastInfo(CommandSender sender, Mine mine) {
+        String overrideLabel = config.string("mines.broadcast-source-override", "mine override");
+        String defaultLabel = config.string("mines.broadcast-source-default", "config default");
+        config.sendRaw(sender, "mines.broadcast-info-header", Placeholder.unparsed("mine", mine.name()));
+        sendBroadcastInfoLine(sender, "broadcast-reset",
+                Placeholder.unparsed("value", Boolean.toString(mines.effectiveBroadcastReset(mine))),
+                mine.broadcastResetOverride() != null ? overrideLabel : defaultLabel);
+        sendBroadcastInfoLine(sender, "reset-radius",
+                Placeholder.unparsed("value", formatRadius(mines.effectiveResetRadius(mine))),
+                mine.resetRadiusOverride() != null ? overrideLabel : defaultLabel);
+        for (Mine.ResetMessage message : Mine.ResetMessage.values()) {
+            sendBroadcastInfoLine(sender, message.key(),
+                    messageValue(mines.effectiveResetMessage(mine, message)),
+                    mine.resetMessageOverride(message) != null ? overrideLabel : defaultLabel);
+        }
+    }
+
+    private void sendBroadcastInfoLine(CommandSender sender, String setting, TagResolver value, String source) {
+        config.sendRaw(sender, "mines.broadcast-info-line",
+                Placeholder.unparsed("setting", setting),
+                value,
+                Placeholder.unparsed("source", source));
+    }
+
+    private void sendUpdated(CommandSender sender, Mine mine, String setting, TagResolver value) {
+        config.send(sender, "mines.broadcast-updated",
+                Placeholder.unparsed("mine", mine.name()),
+                Placeholder.unparsed("setting", setting),
+                value);
+    }
+
+    private void sendInherited(CommandSender sender, Mine mine, String setting, TagResolver value) {
+        config.send(sender, "mines.broadcast-inherited",
+                Placeholder.unparsed("mine", mine.name()),
+                Placeholder.unparsed("setting", setting),
+                value);
+    }
+
+    private static Mine.ResetMessage resetMessage(String setting) {
+        for (Mine.ResetMessage message : Mine.ResetMessage.values()) {
+            if (message.key().equals(setting)) {
+                return message;
+            }
+        }
+        return null;
+    }
+
+    private static TagResolver messageValue(String text) {
+        return Placeholder.component("value", Text.parse(text, MineManager.templateResolvers()));
+    }
+
+    private static String formatRadius(double radius) {
+        return BigDecimal.valueOf(radius).stripTrailingZeros().toPlainString();
     }
 
     private void handleDelete(CommandSender sender, String[] args) {

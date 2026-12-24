@@ -3,6 +3,7 @@ package net.spongekits.mine;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.spongekits.config.PluginConfig;
+import net.spongekits.mine.Mine.ResetMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -16,9 +17,12 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.permissions.Permission;
+import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginManager;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.io.File;
@@ -68,6 +72,8 @@ public final class MineManager {
     private final Path tempFile;
     private final NamespacedKey wandKey;
     private final Map<String, Mine> mines = new ConcurrentHashMap<>();
+    /** Per-mine permission nodes registered with Bukkit, mapped to the registered instance. */
+    private final Map<String, Permission> registeredMinePermissions = new HashMap<>();
     private final Map<UUID, Selection> selections = new HashMap<>();
     private final Map<UUID, Long> permissionMessageAt = new HashMap<>();
     private boolean permissionFieldMissing;
@@ -93,6 +99,7 @@ public final class MineManager {
         } else {
             mines.putAll(loaded);
         }
+        syncMinePermissions();
         restoreRuntimeState();
         if (permissionFieldMissing) {
             save();
@@ -114,6 +121,7 @@ public final class MineManager {
         }
         selections.clear();
         permissionMessageAt.clear();
+        unregisterAllMinePermissions();
         if (!mines.isEmpty() || Files.exists(file)) {
             save();
         }
@@ -135,6 +143,7 @@ public final class MineManager {
         }
         mines.clear();
         mines.putAll(loaded);
+        syncMinePermissions();
         restoreRuntimeState();
         if (permissionFieldMissing) {
             save();
@@ -258,6 +267,7 @@ public final class MineManager {
         if (mines.putIfAbsent(key, mine) != null) {
             return false;
         }
+        syncMinePermissions();
         save();
         return true;
     }
@@ -283,6 +293,31 @@ public final class MineManager {
     /** Saves a new permission node for a mine. An empty node means every player may mine there. */
     public void setPermission(Mine mine, String permission) {
         mine.setPermission(permission);
+        syncMinePermissions();
+        save();
+    }
+
+    /** Saves or clears a per-mine {@code broadcast-reset} override ({@code null} uses config.yml). */
+    public void setBroadcastReset(Mine mine, Boolean value) {
+        mine.setBroadcastResetOverride(value);
+        save();
+    }
+
+    /** Saves or clears a per-mine {@code reset-radius} override ({@code null} uses config.yml). */
+    public void setResetRadius(Mine mine, Double radius) {
+        mine.setResetRadiusOverride(radius);
+        save();
+    }
+
+    /** Saves or clears a per-mine reset message override ({@code null} uses config.yml). */
+    public void setResetMessage(Mine mine, ResetMessage message, String text) {
+        mine.setResetMessageOverride(message, text);
+        save();
+    }
+
+    /** Removes every broadcast override of a mine, so it uses the config.yml values again. */
+    public void clearBroadcastOverrides(Mine mine) {
+        mine.clearBroadcastOverrides();
         save();
     }
 
@@ -335,7 +370,98 @@ public final class MineManager {
     public void deleteMine(Mine mine) {
         cancelJob(mine);
         mines.remove(mine.name(), mine);
+        syncMinePermissions();
         save();
+    }
+
+    // ------------------------------------------------------------------ permissions
+
+    /** Description of a per-mine permission node shown by permission plugins such as LuckPerms. */
+    private static String minePermissionDescription(String mineName) {
+        return "Allows mining in mine " + mineName;
+    }
+
+    /**
+     * True for a node that can be registered as one permission. Wildcard nodes such as
+     * {@code sponge.mine.*} grant other nodes and are declared in {@code plugin.yml} instead.
+     */
+    private static boolean isConcretePermissionNode(String permissionNode) {
+        return permissionNode != null && !permissionNode.isEmpty() && permissionNode.indexOf('*') < 0;
+    }
+
+    /**
+     * Registers a per-mine permission node with Bukkit's {@link PluginManager} when no plugin
+     * has defined it yet, so permission plugins such as LuckPerms list it in tab completion.
+     * Wildcard nodes are skipped. The new node is a child of {@link Mine#PERMISSION_ALL}.
+     */
+    private void registerMinePermission(String permissionNode, String mineName) {
+        if (!isConcretePermissionNode(permissionNode) || registeredMinePermissions.containsKey(permissionNode)) {
+            return;
+        }
+        PluginManager pluginManager = Bukkit.getPluginManager();
+        if (pluginManager.getPermission(permissionNode) != null) {
+            return;
+        }
+        Permission permission = new Permission(permissionNode, minePermissionDescription(mineName), PermissionDefault.FALSE);
+        try {
+            pluginManager.addPermission(permission);
+        } catch (IllegalArgumentException e) {
+            // Another plugin registered the same node in the meantime.
+            return;
+        }
+        registeredMinePermissions.put(permissionNode, permission);
+        Permission all = pluginManager.getPermission(Mine.PERMISSION_ALL);
+        if (all != null) {
+            permission.addParent(all, true);
+        }
+    }
+
+    /** Removes a node that SpongeKits registered, so deleted mines leave no stale permissions. */
+    private void unregisterMinePermission(String permissionNode) {
+        Permission registered = registeredMinePermissions.remove(permissionNode);
+        if (registered == null) {
+            return;
+        }
+        PluginManager pluginManager = Bukkit.getPluginManager();
+        if (pluginManager.getPermission(permissionNode) == registered) {
+            pluginManager.removePermission(registered);
+        }
+        Permission all = pluginManager.getPermission(Mine.PERMISSION_ALL);
+        if (all != null && all.getChildren().remove(permissionNode) != null) {
+            all.recalculatePermissibles();
+        }
+    }
+
+    private void unregisterAllMinePermissions() {
+        for (String permissionNode : new ArrayList<>(registeredMinePermissions.keySet())) {
+            unregisterMinePermission(permissionNode);
+        }
+    }
+
+    /**
+     * Makes the registered per-mine permissions match the permission nodes of the loaded mines:
+     * nodes of new mines or changed nodes are registered, nodes that no mine uses any more are
+     * removed, and the description of a shared node follows the first mine that uses it. Nodes
+     * declared in {@code plugin.yml} or registered by other plugins are never removed.
+     */
+    private void syncMinePermissions() {
+        Map<String, String> wanted = new LinkedHashMap<>();
+        for (Mine mine : all()) {
+            String node = mine.permission();
+            if (isConcretePermissionNode(node)) {
+                wanted.putIfAbsent(node, mine.name());
+            }
+        }
+        for (String node : new ArrayList<>(registeredMinePermissions.keySet())) {
+            String mineName = wanted.get(node);
+            if (mineName == null
+                    || !minePermissionDescription(mineName).equals(registeredMinePermissions.get(node).getDescription())) {
+                unregisterMinePermission(node);
+            }
+        }
+        for (Map.Entry<String, String> entry : wanted.entrySet()) {
+            registerMinePermission(entry.getKey(), entry.getValue());
+        }
     }
 
     /** Remaining seconds until the next reset, rounded up; 0 when no timer is set or it is due. */
@@ -354,6 +480,28 @@ public final class MineManager {
 
     /** Result of {@link #startResetDetailed(Mine)}: whether the reset started and how many players were moved. */
     public record ResetOutcome(boolean started, int movedPlayers) {
+    }
+
+    /** True when a reset of this mine sends a broadcast, using the mine override or config.yml. */
+    public boolean effectiveBroadcastReset(Mine mine) {
+        Boolean override = mine.broadcastResetOverride();
+        return override != null ? override : config.mineBroadcastReset();
+    }
+
+    /** Broadcast radius of this mine, using the mine override or config.yml. {@code 0} is global. */
+    public double effectiveResetRadius(Mine mine) {
+        Double override = mine.resetRadiusOverride();
+        double radius = override != null ? override : config.mineResetRadius();
+        if (!Double.isFinite(radius) || radius <= 0.0) {
+            return 0.0;
+        }
+        return Math.max(1.0, radius);
+    }
+
+    /** Text of a reset announcement, using the mine override when present and config.yml otherwise. */
+    public String effectiveResetMessage(Mine mine, ResetMessage message) {
+        String override = mine.resetMessageOverride(message);
+        return override != null ? override : config.string(message.configPath());
     }
 
     /**
@@ -459,17 +607,18 @@ public final class MineManager {
     }
 
     private void broadcastReset(Mine mine, int movedPlayers) {
-        if (!config.mineBroadcastReset() || config.string("mines.reset-broadcast").isBlank()) {
+        String text = effectiveResetMessage(mine, ResetMessage.BROADCAST);
+        if (!effectiveBroadcastReset(mine) || text.isBlank()) {
             return;
         }
         TagResolver[] resolvers = resetResolvers(mine, movedPlayers, null, null);
-        double radius = config.mineResetRadius();
+        double radius = effectiveResetRadius(mine);
         World world = Bukkit.getWorld(mine.worldName());
         for (Player online : Bukkit.getOnlinePlayers()) {
             if (radius > 0.0 && !isNearMine(mine, world, online, radius)) {
                 continue;
             }
-            online.sendMessage(config.prefixed("mines.reset-broadcast", resolvers));
+            online.sendMessage(config.prefixedText(text, resolvers));
         }
     }
 
@@ -486,11 +635,30 @@ public final class MineManager {
     }
 
     private void sendResetActionbar(Player player, Mine mine, int movedPlayers, Location target) {
-        if (config.string("mines.reset-actionbar").isBlank()) {
+        String text = effectiveResetMessage(mine, ResetMessage.ACTIONBAR);
+        if (text.isBlank()) {
             return;
         }
-        player.sendActionBar(config.component("mines.reset-actionbar",
+        player.sendActionBar(config.componentText(text,
                 resetResolvers(mine, movedPlayers, player, target)));
+    }
+
+    /** Placeholder names understood by mine messages. */
+    public static final List<String> MESSAGE_PLACEHOLDERS = List.of(
+            "mine", "world", "volume", "raw_volume", "blocks", "raw_blocks",
+            "interval", "time", "seconds", "players", "top_y", "player", "x", "y", "z");
+
+    /**
+     * Resolvers that keep every mine placeholder as literal {@code {name}} text, used to show a
+     * raw message template in chat without losing its placeholders.
+     */
+    public static TagResolver[] templateResolvers() {
+        TagResolver[] resolvers = new TagResolver[MESSAGE_PLACEHOLDERS.size()];
+        for (int i = 0; i < resolvers.length; i++) {
+            String name = MESSAGE_PLACEHOLDERS.get(i);
+            resolvers[i] = Placeholder.unparsed(name, "{" + name + "}");
+        }
+        return resolvers;
     }
 
     /**
@@ -952,9 +1120,41 @@ public final class MineManager {
             } else {
                 permissionFieldMissing = true;
             }
+            readBroadcastOverrides(mine, section, rawKey);
             loaded.put(name, mine);
         }
         return loaded;
+    }
+
+    private void readBroadcastOverrides(Mine mine, ConfigurationSection section, String rawKey) {
+        if (section.contains("broadcast-reset")) {
+            Object raw = section.get("broadcast-reset");
+            if (raw instanceof Boolean value) {
+                mine.setBroadcastResetOverride(value);
+            } else {
+                logger.warning("Mine '" + rawKey + "' in mines.yml has an invalid broadcast-reset override (use true or false), so the config.yml value is used.");
+            }
+        }
+        if (section.contains("reset-radius")) {
+            Object raw = section.get("reset-radius");
+            if (raw instanceof Number number && Double.isFinite(number.doubleValue()) && number.doubleValue() >= 0.0) {
+                mine.setResetRadiusOverride(number.doubleValue());
+            } else {
+                logger.warning("Mine '" + rawKey + "' in mines.yml has an invalid reset-radius override (use 0 or a positive number of blocks), so the config.yml value is used.");
+            }
+        }
+        for (ResetMessage message : ResetMessage.values()) {
+            if (!section.contains(message.key())) {
+                continue;
+            }
+            Object raw = section.get(message.key());
+            if (raw instanceof String text) {
+                mine.setResetMessageOverride(message, text);
+            } else {
+                logger.warning("Mine '" + rawKey + "' in mines.yml has an invalid " + message.key()
+                        + " override (expected text), so the config.yml value is used.");
+            }
+        }
     }
 
     private void save() {
@@ -966,6 +1166,18 @@ public final class MineManager {
                 String path = "mines." + mine.name() + ".";
                 yaml.set(path + "world", mine.worldName());
                 yaml.set(path + "permission", mine.permission());
+                if (mine.broadcastResetOverride() != null) {
+                    yaml.set(path + "broadcast-reset", mine.broadcastResetOverride());
+                }
+                if (mine.resetRadiusOverride() != null) {
+                    yaml.set(path + "reset-radius", mine.resetRadiusOverride());
+                }
+                for (ResetMessage message : ResetMessage.values()) {
+                    String override = mine.resetMessageOverride(message);
+                    if (override != null) {
+                        yaml.set(path + message.key(), override);
+                    }
+                }
                 yaml.set(path + "min-x", mine.minX());
                 yaml.set(path + "min-y", mine.minY());
                 yaml.set(path + "min-z", mine.minZ());

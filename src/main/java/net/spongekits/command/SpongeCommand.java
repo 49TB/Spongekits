@@ -41,6 +41,12 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
 
     public static final String PERMISSION_USE = "sponge.use";
     public static final String PERMISSION_ADMIN = "sponge.admin";
+    public static final String PERMISSION_BANK = "sponge.bank";
+    public static final String PERMISSION_BAL = "sponge.bal";
+    public static final String PERMISSION_PAY = "sponge.pay";
+    public static final String PERMISSION_BALTOP = "sponge.baltop";
+    public static final String PERMISSION_SHOP = "sponge.shop";
+    public static final String PERMISSION_RANKS = "sponge.ranks";
 
     private static final List<String> AMOUNT_SUGGESTIONS = List.of("100", "1k", "10k", "100k", "1m");
     private static final List<String> STAT_OPTIONS = List.of("kills", "deaths", "baltop", "playtime");
@@ -108,13 +114,23 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
             List<String> options = new ArrayList<>();
-            if (sender.hasPermission(PERMISSION_USE)) {
+            if (sender.hasPermission(PERMISSION_BAL)) {
                 options.add("bal");
+            }
+            if (sender.hasPermission(PERMISSION_BANK)) {
                 options.add("bank");
+            }
+            if (sender.hasPermission(PERMISSION_BALTOP)) {
                 options.add("baltop");
                 options.add("leaderboard");
+            }
+            if (sender.hasPermission(PERMISSION_RANKS)) {
                 options.add("ranks");
+            }
+            if (sender.hasPermission(PERMISSION_SHOP)) {
                 options.add("shop");
+            }
+            if (sender.hasPermission(PERMISSION_PAY)) {
                 options.add("pay");
             }
             if (sender.hasPermission(PERMISSION_ADMIN)) {
@@ -134,15 +150,15 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             return mineCommand.tabComplete(sender, args);
         }
         if (args.length == 2) {
-            boolean useSubcommand = subcommand.equals("bal") || subcommand.equals("pay");
-            boolean adminSubcommand = subcommand.equals("give") || subcommand.equals("set");
-            boolean allowed = (useSubcommand && sender.hasPermission(PERMISSION_USE))
-                    || (adminSubcommand && sender.hasPermission(PERMISSION_ADMIN));
+            boolean allowed = (subcommand.equals("bal") && sender.hasPermission(PERMISSION_BAL))
+                    || (subcommand.equals("pay") && sender.hasPermission(PERMISSION_PAY))
+                    || ((subcommand.equals("give") || subcommand.equals("set"))
+                    && sender.hasPermission(PERMISSION_ADMIN));
             return allowed ? filter(economy.getKnownNames(), args[1]) : List.of();
         }
 
         if (args.length == 3) {
-            boolean allowed = (subcommand.equals("pay") && sender.hasPermission(PERMISSION_USE))
+            boolean allowed = (subcommand.equals("pay") && sender.hasPermission(PERMISSION_PAY))
                     || ((subcommand.equals("give") || subcommand.equals("set"))
                     && sender.hasPermission(PERMISSION_ADMIN));
             if (allowed) {
@@ -155,7 +171,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     private List<String> completeLeaderboard(CommandSender sender, String[] args) {
         if (args.length == 2) {
             List<String> options = new ArrayList<>();
-            if (sender.hasPermission(PERMISSION_USE)) {
+            if (sender.hasPermission(PERMISSION_BALTOP)) {
                 options.addAll(STAT_OPTIONS);
             }
             if (sender.hasPermission(PERMISSION_ADMIN)) {
@@ -203,7 +219,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     // ------------------------------------------------------------------ subcommands
 
     private void handleBank(CommandSender sender, String[] args) {
-        if (!sender.hasPermission(PERMISSION_USE)) {
+        if (!sender.hasPermission(PERMISSION_BANK)) {
             config.send(sender, "no-permission");
             return;
         }
@@ -219,7 +235,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleBalance(CommandSender sender, String[] args) {
-        if (!sender.hasPermission(PERMISSION_USE)) {
+        if (!sender.hasPermission(PERMISSION_BAL)) {
             config.send(sender, "no-permission");
             return;
         }
@@ -252,7 +268,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handlePay(CommandSender sender, String[] args) {
-        if (!sender.hasPermission(PERMISSION_USE)) {
+        if (!sender.hasPermission(PERMISSION_PAY)) {
             config.send(sender, "no-permission");
             return;
         }
@@ -302,7 +318,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleBaltop(CommandSender sender, String[] args) {
-        if (!sender.hasPermission(PERMISSION_USE)) {
+        if (!sender.hasPermission(PERMISSION_BALTOP)) {
             config.send(sender, "no-permission");
             return;
         }
@@ -323,7 +339,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             handleHologram(sender, args);
             return;
         }
-        if (!sender.hasPermission(PERMISSION_USE)) {
+        if (!sender.hasPermission(PERMISSION_BALTOP)) {
             config.send(sender, "no-permission");
             return;
         }
@@ -344,7 +360,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleRanks(CommandSender sender, String[] args) {
-        if (!sender.hasPermission(PERMISSION_USE)) {
+        if (!sender.hasPermission(PERMISSION_RANKS)) {
             config.send(sender, "no-permission");
             return;
         }
@@ -360,7 +376,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     }
 
     private void handleShop(CommandSender sender, String[] args) {
-        if (!sender.hasPermission(PERMISSION_USE)) {
+        if (!sender.hasPermission(PERMISSION_SHOP)) {
             config.send(sender, "no-permission");
             return;
         }
@@ -772,18 +788,34 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     private void sendHelp(CommandSender sender) {
         boolean use = sender.hasPermission(PERMISSION_USE);
         boolean admin = sender.hasPermission(PERMISSION_ADMIN);
-        if (!use && !admin) {
+        boolean bank = sender.hasPermission(PERMISSION_BANK);
+        boolean bal = sender.hasPermission(PERMISSION_BAL);
+        boolean pay = sender.hasPermission(PERMISSION_PAY);
+        boolean baltop = sender.hasPermission(PERMISSION_BALTOP);
+        boolean ranks = sender.hasPermission(PERMISSION_RANKS);
+        boolean shop = sender.hasPermission(PERMISSION_SHOP);
+        if (!use && !admin && !bank && !bal && !pay && !baltop && !ranks && !shop) {
             config.send(sender, "no-permission");
             return;
         }
         config.sendRaw(sender, "help.header");
-        if (use) {
+        if (bank) {
             sendHelpLine(sender, "bank");
+        }
+        if (bal) {
             sendHelpLine(sender, "bal");
+        }
+        if (pay) {
             sendHelpLine(sender, "pay");
+        }
+        if (baltop) {
             sendHelpLine(sender, "baltop");
             sendHelpLine(sender, "leaderboard");
+        }
+        if (ranks) {
             sendHelpLine(sender, "ranks");
+        }
+        if (shop) {
             sendHelpLine(sender, "shop");
         }
         if (admin) {

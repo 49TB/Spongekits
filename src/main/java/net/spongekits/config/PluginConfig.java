@@ -430,8 +430,23 @@ public final class PluginConfig {
         return prefix.append(component(path, resolvers));
     }
 
+    /** Returns a raw MiniMessage text with the configured prefix in front of it. */
+    public Component prefixedText(String text, TagResolver... resolvers) {
+        return prefix.append(componentText(text, resolvers));
+    }
+
+    /** Returns a raw MiniMessage text without the prefix. */
+    public Component componentText(String text, TagResolver... resolvers) {
+        return Text.parse(text, resolvers);
+    }
+
     public void send(CommandSender sender, String path, TagResolver... resolvers) {
         sender.sendMessage(prefixed(path, resolvers));
+    }
+
+    /** Sends a raw MiniMessage text with the configured prefix in front of it. */
+    public void sendText(CommandSender sender, String text, TagResolver... resolvers) {
+        sender.sendMessage(prefixedText(text, resolvers));
     }
 
     public void sendRaw(CommandSender sender, String path, TagResolver... resolvers) {

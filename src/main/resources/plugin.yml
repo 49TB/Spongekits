@@ -1,10 +1,10 @@
 name: SpongeKits
-version: '1.7.2'
+version: '1.7.3'
 main: net.spongekits.SpongeKitsPlugin
 api-version: '1.21.11'
 authors:
   - SpongeKits
-description: Standalone virtual and physical coin economy with an interactive bank GUI, shop, Rank Info menu, stat leaderboards, customizable holograms, a lag-free mine regeneration system with per-mine permissions, configurable messages and optional PlaceholderAPI placeholders.
+description: Standalone virtual and physical coin economy with an interactive bank GUI, shop, Rank Info menu, stat leaderboards, customizable holograms, a lag-free mine regeneration system with per-mine permissions registered with Bukkit and per-mine broadcast overrides, configurable messages and optional PlaceholderAPI placeholders.
 website: https://spongekits.net
 softdepend:
   - PlaceholderAPI
@@ -15,11 +15,39 @@ commands:
     usage: /sponge <bank|bal|pay|baltop|leaderboard|ranks|shop|mine|give|set|reload>
 
 permissions:
-  sponge.use:
-    description: Allows using /sponge bank, /sponge bal, /sponge pay, /sponge baltop, /sponge leaderboard, /sponge ranks and /sponge shop.
-    default: true
   sponge.admin:
-    description: Allows using /sponge give, /sponge set, /sponge reload, /sponge leaderboard hologram and /sponge mine.
+    description: Full admin access to all Sponge commands
     default: op
     children:
       sponge.use: true
+  sponge.use:
+    description: Access to basic Sponge commands
+    default: true
+    children:
+      sponge.bank: true
+      sponge.bal: true
+      sponge.pay: true
+      sponge.baltop: true
+      sponge.shop: true
+      sponge.ranks: true
+  sponge.bank:
+    description: Access to /sponge bank
+    default: true
+  sponge.bal:
+    description: Access to /sponge bal
+    default: true
+  sponge.pay:
+    description: Access to /sponge pay
+    default: true
+  sponge.baltop:
+    description: Access to /sponge baltop and /sponge leaderboard
+    default: true
+  sponge.shop:
+    description: Access to /sponge shop
+    default: true
+  sponge.ranks:
+    description: Access to /sponge ranks
+    default: true
+  sponge.mine.*:
+    description: Access to mine in all Sponge mines
+    default: op

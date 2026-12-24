@@ -102,6 +102,7 @@ usage-text:
   mine-timer: "/sponge mine timer <name> <time>"
   mine-reset: "/sponge mine reset <name>"
   mine-permission: "/sponge mine permission <name> [permission|none]"
+  mine-broadcast: "/sponge mine broadcast <name> [broadcast-reset|reset-radius|reset-broadcast|reset-manual|reset-actionbar] [value|inherit] | /sponge mine broadcast <name> reset"
   mine-delete: "/sponge mine delete <name>"
   mine-list: "/sponge mine list"
   hologram: "/sponge leaderboard hologram <summon|list|move|tphere|scale|remove>"
@@ -719,10 +720,38 @@ mines:
   # Action bar sent to each player moved to the top of the mine.
   # Placeholders: {player}, {mine}, {world}, {blocks}, {raw_blocks}, {volume}, {raw_volume}, {players}, {top_y}, {x}, {y}, {z}, {interval}, {time}, {seconds}
   reset-actionbar: "<#FFE090><bold>MINE RESET</bold> <dark_gray>»</dark_gray> <gray>You were moved to the top of mine <white>{mine}</white>.</gray>"
+  # Per-mine overrides: any mine can override the global broadcast controls above in mines.yml:
+  #   broadcast-reset: true|false
+  #   reset-radius: 0 or a positive number of blocks
+  #   reset-broadcast, reset-manual, reset-actionbar: custom message text
+  # Missing fields use the global values from this "mines" section.
+  # Show or edit them in game with /sponge mine broadcast <name> [setting] [value|inherit].
+  # Output of /sponge mine broadcast (the prefix is not added).
+  # Placeholders: {mine}
+  broadcast-info-header: "<gradient:#FFE090:#FFC326><bold>Broadcast settings</bold></gradient> <dark_gray>|</dark_gray> <white>{mine}</white>"
+  # Placeholders: {setting}, {value}, {source}
+  broadcast-info-line: "<#555555>| <gray>{setting}: <white>{value}</white> <dark_gray>({source})</dark_gray></gray>"
+  # Labels for {source} in broadcast-info-line.
+  broadcast-source-override: "mine override"
+  broadcast-source-default: "config default"
+  # Sent by /sponge mine broadcast <name> <setting> <value>.
+  # Placeholders: {mine}, {setting}, {value}
+  broadcast-updated: "<green>Mine <white>{mine}</white>: <white>{setting}</white> is now <white>{value}</white></green>"
+  # Sent when an override is cleared with "inherit"; the mine uses the config.yml value again.
+  # Placeholders: {mine}, {setting}, {value}
+  broadcast-inherited: "<green>Mine <white>{mine}</white>: <white>{setting}</white> now uses the config value <white>{value}</white></green>"
+  # Sent by /sponge mine broadcast <name> reset after all overrides are removed.
+  # Placeholders: {mine}
+  broadcast-cleared: "<green>All broadcast overrides for mine <white>{mine}</white> were cleared.</green>"
+  # Sent for an invalid broadcast-reset value. Placeholders: {input}
+  invalid-boolean: "<red><white>{input}</white> is not valid. Use <white>true</white>, <white>false</white> or <white>inherit</white>.</red>"
+  # Sent for an invalid reset-radius value. Placeholders: {input}
+  invalid-radius: "<red><white>{input}</white> is not a valid radius. Use <white>0</white> or a positive number of blocks (for example <white>64</white>), or <white>inherit</white>.</red>"
   # Per-mine mining permission. Each mine stores its own node in mines.yml ("permission");
   # new mines get "sponge.mine.<name>". Players with sponge.admin or sponge.mine.* can
   # always mine. Set a mine to "none" (empty) with /sponge mine permission <name> none to
-  # let every player mine there.
+  # let every player mine there. Every loaded mine's node is registered with Bukkit's
+  # permission manager, so LuckPerms, /lp tree and tab completion list it.
   permission:
     # Seconds between "no permission" chat messages for the same player (0 = every attempt).
     message-cooldown: 3
@@ -803,3 +832,5 @@ mines:
     - "<#555555>| <white>/sponge mine permission <name> [permission|none]</white> <dark_gray>-</dark_gray> <gray>Show or change the mine's required permission.</gray>"
     - "<#555555>| <white>/sponge mine delete <name></white> <dark_gray>-</dark_gray> <gray>Stop the timer and delete the mine.</gray>"
     - "<#555555>| <white>/sponge mine list</white> <dark_gray>-</dark_gray> <gray>List every mine.</gray>"
+  # Help line for /sponge mine broadcast, sent after the "help" lines (the prefix is not added).
+  help-broadcast: "<#555555>| <white>/sponge mine broadcast <name> [broadcast-reset|reset-radius|reset-broadcast|reset-manual|reset-actionbar] [value|inherit] | reset</white> <dark_gray>-</dark_gray> <gray>Show or change a mine's reset broadcast overrides (reset clears all).</gray>"

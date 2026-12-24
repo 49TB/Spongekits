@@ -48,8 +48,15 @@ is editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also p
   asynchronously and placed in configurable per-tick batches with physics off, so large mines
   never freeze the server. Players inside a mine are moved to the top before it resets. Each mine
   can require its own permission node (default `sponge.mine.<name>`), so only players with that
-  node (or `sponge.admin` / `sponge.mine.*`) can break blocks there. Mines, timers, permissions
-  and countdowns are saved in `mines.yml` and continue after restarts and `/sponge reload`.
+  node (or `sponge.admin` / `sponge.mine.*`) can break blocks there. Each mine can also override
+  the reset broadcast toggle, radius and reset messages with `/sponge mine broadcast` or in
+  `mines.yml`; the overrides are kept across restarts and `/sponge reload`.
+- **Permissions for LuckPerms**: every permission is declared in `plugin.yml` (`sponge.admin`,
+  `sponge.use`, `sponge.bank`, `sponge.bal`, `sponge.pay`, `sponge.baltop`, `sponge.shop`,
+  `sponge.ranks` and `sponge.mine.*`), and every mine's permission node (default
+  `sponge.mine.<name>`, or the custom node set with `/sponge mine permission`) is registered
+  with Bukkit's permission manager while the mine exists. LuckPerms, `/lp tree` and
+  `/lp user <user> permission set sponge.` tab completion show all of them.
 - **Animated leaderboard GUIs** (`/sponge leaderboard <kills|deaths|baltop|playtime>`, with
   `/sponge baltop` as an alias): a paginated chest menu with ranked player heads, a short pop-in
   animation, page arrows and sound effects, themed per stat.
@@ -77,8 +84,8 @@ is editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also p
 
 ## Download
 
-- **Direct jar (recommended):** open the [v1.7.2 release](https://github.com/49TB/Spongekits/releases/tag/v1.7.2)
-  and download `SpongeKits-1.7.2.jar`. The release asset is the plain jar file, not a zip archive.
+- **Direct jar (recommended):** open the [v1.7.3 release](https://github.com/49TB/Spongekits/releases/tag/v1.7.3)
+  and download `SpongeKits-1.7.3.jar`. The release asset is the plain jar file, not a zip archive.
 - **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
   the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
   tools flag that zip. If that happens, use the release asset instead.
@@ -95,26 +102,28 @@ is editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also p
 | Command | Description | Permission |
 | --- | --- | --- |
 | `/sponge` | Shows the help page. | `sponge.use` or `sponge.admin` |
-| `/sponge bank` | Opens the Sponge Bank menu. | `sponge.use` |
-| `/sponge bal` | Shows your own coin balance. | `sponge.use` |
-| `/sponge bal <player>` | Shows another player's balance (online or previously joined offline players). | `sponge.use` |
-| `/sponge pay <player> <amount>` | Sends virtual coins to another player. | `sponge.use` |
-| `/sponge baltop` | Alias for `/sponge leaderboard baltop`. | `sponge.use` |
-| `/sponge leaderboard <kills\|deaths\|baltop\|playtime>` | Opens the animated leaderboard menu for a stat. | `sponge.use` |
-| `/sponge ranks` | Opens the Rank Info menu with the four rank items and the store link. | `sponge.use` |
+| `/sponge bank` | Opens the Sponge Bank menu. | `sponge.bank` |
+| `/sponge bal` | Shows your own coin balance. | `sponge.bal` |
+| `/sponge bal <player>` | Shows another player's balance (online or previously joined offline players). | `sponge.bal` |
+| `/sponge pay <player> <amount>` | Sends virtual coins to another player. | `sponge.pay` |
+| `/sponge baltop` | Alias for `/sponge leaderboard baltop`. | `sponge.baltop` |
+| `/sponge leaderboard <kills\|deaths\|baltop\|playtime>` | Opens the animated leaderboard menu for a stat. | `sponge.baltop` |
+| `/sponge ranks` | Opens the Rank Info menu with the four rank items and the store link. | `sponge.ranks` |
 | `/sponge leaderboard hologram summon <stat> [id]` | Summons a hologram at your position (`<stat>_1`, `<stat>_2`, ... when no ID is given). | `sponge.admin` |
 | `/sponge leaderboard hologram move <id> [x y z]` | Moves a hologram to your position, or to coordinates (`~` offsets are relative to you). | `sponge.admin` |
 | `/sponge leaderboard hologram tphere <id>` | Moves a hologram to your current position. | `sponge.admin` |
 | `/sponge leaderboard hologram scale <id> <size>` | Sets the hologram scale (`0.2` to `5.0` by default). | `sponge.admin` |
 | `/sponge leaderboard hologram remove <id>` | Removes a hologram from the world and from `holograms.yml`. | `sponge.admin` |
 | `/sponge leaderboard hologram list` | Lists all holograms with clickable `[Teleport]`, `[Move Here]` and `[Remove]` buttons. | `sponge.admin` |
-| `/sponge shop` | Opens the Sponge shop menu. | `sponge.use` |
+| `/sponge shop` | Opens the Sponge shop menu. | `sponge.shop` |
 | `/sponge mine wand` | Gives you the `WOODEN_HOE` Mine Wand tagged `sponge_mine_wand`. Left-click sets position 1, right-click sets position 2. | `sponge.admin` |
 | `/sponge mine create <name>` | Saves the selected cuboid as a new mine in `mines.yml`. | `sponge.admin` |
 | `/sponge mine set <name> <block> <percent> ...` | Sets the block composition (percentages must add up to 100) and starts the initial fill. | `sponge.admin` |
 | `/sponge mine timer <name> <time>` | Sets the reset interval (`30s`, `5m`, `1h30m`, ...) and restarts the countdown. | `sponge.admin` |
 | `/sponge mine reset <name>` | Smoothly regenerates the mine now and restarts its countdown. | `sponge.admin` |
 | `/sponge mine permission <name> [permission\|none]` | Shows or changes the permission required to mine in a mine (`none` lets everyone mine there). | `sponge.admin` |
+| `/sponge mine broadcast <name> [broadcast-reset\|reset-radius\|reset-broadcast\|reset-manual\|reset-actionbar] [value\|inherit]` | Shows or changes a mine's `broadcast-reset`, `reset-radius` and reset message overrides (`inherit` removes one override). | `sponge.admin` |
+| `/sponge mine broadcast <name> reset` | Removes every broadcast override of the mine. | `sponge.admin` |
 | `/sponge mine delete <name>` | Stops the timer and deletes the mine (`remove` is an alias). | `sponge.admin` |
 | `/sponge mine list` | Lists every mine with world, blocks, interval, countdown, fill and required permission. | `sponge.admin` |
 | `/sponge give <player> <amount>` | Adds coins to a player's balance (admin helper). | `sponge.admin` |
@@ -130,16 +139,40 @@ Tab completion suggests subcommands, known player names, amount examples (`100`,
 `100k`, `1m`), the four leaderboard stats, hologram actions, existing hologram IDs, mine
 subcommands, existing mine names, placeable block names (for example `coal_ore`, `diamond_ore`,
 `stone` plus aliases such as `coal` and `diamond`), percentage examples, common time formats
-(`30s`, `5m`, `10m`, `1h`, ...) and mine permission nodes (`none`, the mine's current node and
-`sponge.mine.<name>`) according to the sender's permissions.
+(`30s`, `5m`, `10m`, `1h`, ...), mine permission nodes (`none`, the mine's current node and
+`sponge.mine.<name>`), and broadcast settings with `true`/`false`/`inherit` or radius examples
+according to the sender's permissions.
 
 ### Permissions
 
+All static permissions are declared in `plugin.yml`, so LuckPerms, `/lp tree` and
+`/lp user <user> permission set sponge.` tab completion find them right away.
+Each loaded mine also registers its own permission node with Bukkit's `PluginManager`, so
+individual mine nodes such as `sponge.mine.coalmine` appear in the same places.
+
 | Permission | Default | Description |
 | --- | --- | --- |
-| `sponge.use` | Everyone | Use `/sponge bank`, `/sponge bal`, `/sponge pay`, `/sponge baltop`, `/sponge leaderboard` (GUIs), `/sponge ranks` and `/sponge shop`. |
-| `sponge.admin` | Operators | Use `/sponge give`, `/sponge set`, `/sponge reload`, `/sponge leaderboard hologram` and `/sponge mine`. Includes `sponge.use`. Also allows mining in every mine. |
-| `sponge.mine.<name>` | Not set | Break blocks inside mine `<name>` (for example `sponge.mine.default` or `sponge.mine.vip`). Grant it with your permission plugin; `sponge.admin` and `sponge.mine.*` always allow mining in every mine. No per-mine node is declared in `plugin.yml`. |
+| `sponge.admin` | Operators (`op`) | Full admin access to all Sponge commands: `/sponge give`, `/sponge set`, `/sponge reload`, `/sponge leaderboard hologram` and `/sponge mine`. Includes `sponge.use`. Also allows mining in every mine. |
+| `sponge.use` | Everyone (`true`) | Access to basic Sponge commands. Includes `sponge.bank`, `sponge.bal`, `sponge.pay`, `sponge.baltop`, `sponge.shop` and `sponge.ranks`. |
+| `sponge.bank` | Everyone (`true`) | Access to `/sponge bank`. |
+| `sponge.bal` | Everyone (`true`) | Access to `/sponge bal`. |
+| `sponge.pay` | Everyone (`true`) | Access to `/sponge pay`. |
+| `sponge.baltop` | Everyone (`true`) | Access to `/sponge baltop` and `/sponge leaderboard`. |
+| `sponge.shop` | Everyone (`true`) | Access to `/sponge shop`. |
+| `sponge.ranks` | Everyone (`true`) | Access to `/sponge ranks`. |
+| `sponge.mine.*` | Operators (`op`) | Access to mine in all Sponge mines. |
+| `sponge.mine.<name>` | Not set (`false`) | Break blocks inside mine `<name>` (for example `sponge.mine.default` or `sponge.mine.vip`). Registered at runtime for every loaded mine. |
+
+Each mine's node is registered as
+`Permission(node, "Allows mining in mine <name>", PermissionDefault.FALSE)` and attached as a
+child of `sponge.mine.*`. The node is registered when the plugin starts and on `/sponge reload`,
+and immediately when `/sponge mine create` or `/sponge mine permission` runs. It is removed with
+`/sponge mine delete` or when the mine changes to another node, unless another mine still uses
+it. Nodes declared in `plugin.yml` or registered by other plugins are never removed. Wildcard
+nodes that contain `*` (such as `sponge.mine.*`) are grants instead of single mine nodes; they
+stay declared in `plugin.yml` and are not registered per mine. Grant
+`sponge.mine.<name>=true` (or a custom node) with your permission plugin to let a player mine
+there; `sponge.admin` and `sponge.mine.*` always allow mining in every mine.
 
 ## Bank GUI
 
@@ -544,7 +577,9 @@ come from `mines.wand` in `config.yml`). The item carries the persistent data ta
 - `/sponge mine create <name>` saves the cuboid (`minX, minY, minZ` to `maxX, maxY, maxZ` plus the
   world) to `mines.yml`. Names are 1-32 characters (`a-z`, `0-9`, `_`, `-`) and are stored in
   lowercase. Both corners must be selected in the same world, the name must be new and the volume
-  must not exceed `mines.settings.max-volume` (default `1,000,000` blocks).
+  must not exceed `mines.settings.max-volume` (default `1,000,000` blocks). The new mine's
+  permission node (`sponge.mine.<name>`) is registered with Bukkit right away, so permission
+  plugins such as LuckPerms list it immediately.
 - `/sponge mine set <name> <block1> <percent1> [<block2> <percent2> ...]` validates every block
   with `Material.matchMaterial` and requires a real placeable block (`isBlock()` plus an item
   form), so items such as `diamond` or liquids such as `water` are rejected. Convenience aliases
@@ -574,7 +609,8 @@ Every mine can require a permission node before players may break blocks inside 
 - `/sponge mine permission <name> <permission|none>` sets a new node (`none` removes the
   requirement, so every player can mine there). Input is stored lowercase and may contain
   letters, numbers, `.`, `_`, `-` and `*` (1-64 characters). The change is saved to `mines.yml`
-  and confirmed with the `mines.permission-updated` message.
+  and confirmed with the `mines.permission-updated` message. The old node is unregistered from
+  Bukkit when no other mine uses it, and the new node is registered right away.
 - `/sponge mine list` shows the required permission of every mine (the `mines.permission.none-text`
   text, default `none`, when no permission is required).
 
@@ -586,14 +622,22 @@ left-click, the same player is messaged at most once per `mines.permission.messa
 seconds (default `3`; `0` sends the message on every attempt). Denied breaks are not counted as
 mined blocks, so the `_percent%` placeholder stays correct.
 
-Players with `sponge.admin` or `sponge.mine.*` can always mine in every mine. No per-mine
-permission is declared in `plugin.yml`: in particular `sponge.mine.default` is intentionally not
-set to `default: true`, so your permission plugin (for example LuckPerms) controls who may mine.
-Grant `sponge.mine.default=true` to your default group to let players use the `default` mine, or
-leave it unset so players without it are blocked. On a server without a permission plugin,
-operators can mine everywhere through `sponge.admin`; other players need a permission plugin
-(for example LuckPerms) to grant them a node. Paper's `permissions.yml` only defines permission
-metadata and defaults for everyone, so it cannot grant a node to one player.
+Players with `sponge.admin` or `sponge.mine.*` can always mine in every mine. `sponge.mine.*` is
+declared in `plugin.yml` with `default: op`, while every mine's own node is registered with
+Bukkit's `PluginManager` while the mine exists: it has the description
+`Allows mining in mine <name>`, `PermissionDefault.FALSE` and is a child of `sponge.mine.*`. That
+includes custom nodes set with `/sponge mine permission`, so LuckPerms, `/lp tree` and
+`/lp user <user> permission set sponge.` tab completion list every loaded mine's node. A
+dynamically registered node is removed with `/sponge mine delete` or when the mine changes to
+another node, unless another mine still uses it; nodes declared in `plugin.yml` are never
+removed. Nodes that contain `*` are wildcard grants and are not registered per mine. In
+particular `sponge.mine.default` is intentionally not set to `default: true`, so
+your permission plugin (for example LuckPerms) controls who may mine. Grant
+`sponge.mine.default=true` to your default group to let players use the `default` mine, or leave
+it unset so players without it are blocked. On a server without a permission plugin, operators
+can mine everywhere through `sponge.admin`; other players need a permission plugin (for example
+LuckPerms) to grant them a node. The dynamically registered nodes are active in memory only and
+are created again from `mines.yml` on every startup and `/sponge reload`.
 
 Upgrading from 1.7.1 or older: on startup and on `/sponge reload`, values from the old `mine`
 section (plus `mine-no-permission`, `mine-permission-updated` and `usage-text.mine`) are moved
@@ -613,7 +657,44 @@ it if you want the permission shown in `/sponge mine list` (1.7.1 configs alread
 `mines.help` replaces the old `usage-text.mine` line;
 all other `usage-text.mine-*` strings and `help.mine` stay in use.
 
-### 4. Lag-free regeneration
+### 4. Per-mine broadcast controls
+
+Each mine can override the global reset announcement settings from `config.yml`:
+
+- `broadcast-reset`: `true` or `false` sends or suppresses the reset broadcast for this mine.
+- `reset-radius`: `0` broadcasts to every online player, a positive number of blocks only to
+  players inside or within that many blocks of the mine (positive values are at least `1`).
+- `reset-broadcast`, `reset-manual` and `reset-actionbar`: custom message text for this mine.
+  They support the same placeholders as the global `mines.*` messages.
+
+Fields that are missing from `mines.yml` use the global `mines.broadcast-reset`,
+`mines.reset-radius`, `mines.reset-broadcast`, `mines.reset-manual` and `mines.reset-actionbar`
+values from `config.yml`.
+
+Use `/sponge mine broadcast` to view and change the overrides:
+
+```
+/sponge mine broadcast coalmine
+/sponge mine broadcast coalmine broadcast-reset false
+/sponge mine broadcast coalmine reset-radius 64
+/sponge mine broadcast coalmine reset-broadcast <yellow>Mine {mine} is regenerating.</yellow>
+/sponge mine broadcast coalmine reset-manual Mine {mine} is resetting {blocks} blocks.
+/sponge mine broadcast coalmine reset-actionbar <green>Mine {mine} is filling now.</green>
+/sponge mine broadcast coalmine broadcast-reset inherit
+/sponge mine broadcast coalmine reset
+```
+
+- `/sponge mine broadcast <name>` shows the effective value of all five settings and whether each
+  value is a mine override or the config default.
+- `inherit` removes one override, so the mine uses the `config.yml` value again.
+- `reset` removes every override of the mine.
+- A message override replaces the whole text; MiniMessage tags and all mine placeholders work.
+- A blank message in `mines.yml` (for example `reset-broadcast: ""`) silences that message for
+  the mine. The command cannot set a blank message; use `inherit` to restore the config text.
+- Overrides are saved in `mines.yml` immediately and survive restarts, `/sponge reload` and crashes.
+  `/sponge reload` also re-reads `mines.yml`, so manual edits take effect without a restart.
+
+### 5. Lag-free regeneration
 
 - **Asynchronous block palette:** when a reset starts, the weighted random block list is built on
   an async worker from a cumulative weight table (one `BlockData` per configured block is created
@@ -629,28 +710,32 @@ all other `usage-text.mine-*` strings and `help.mine` stay in use.
   (`minX..maxX`, `minY..maxY`, `minZ..maxZ` in the mine's world) is teleported to `maxY + 1`,
   keeping their `X`, `Z`, yaw and pitch. If `maxY + 1` is blocked, the first passable spot above
   it is used instead. Moved players receive the configured action bar.
-- **Reset broadcast:** when a reset starts, `mines.reset-broadcast` goes to every online player
-  (`mines.reset-radius: 0`), only to players inside or within `mines.reset-radius` blocks of the
-  mine (any positive radius, for example `64`), or to nobody when `mines.broadcast-reset: false`.
-  The admin who runs `/sponge mine reset <name>` receives `mines.reset-manual` with the same
-  placeholders. Both support `{mine}` and all other mine placeholders (`{world}`, `{blocks}`,
-  `{volume}`, `{players}`, `{time}`, `{interval}`, ...).
+- **Reset broadcast:** when a reset starts, the mine's effective `reset-broadcast` goes to every
+  online player (`reset-radius: 0`), only to players inside or within `reset-radius` blocks of
+  the mine (any positive radius, for example `64`), or to nobody when `broadcast-reset: false`.
+  The global values come from `mines.broadcast-reset`, `mines.reset-radius` and
+  `mines.reset-broadcast`; each mine can override them and the `reset-manual` and
+  `reset-actionbar` texts (see [Per-mine broadcast controls](#4-per-mine-broadcast-controls)).
+  The admin who runs `/sponge mine reset <name>` receives the effective `reset-manual` with the
+  same placeholders. All reset messages support `{mine}` and the other mine placeholders
+  (`{world}`, `{blocks}`, `{volume}`, `{players}`, `{time}`, `{interval}`, ...).
 - **Running multiple resets:** each mine has at most one active fill. If a timer fires while its
   fill is still running, the running fill finishes first and the next countdown starts from its
   completion. A manual reset or `/sponge mine set` replaces a running fill; `/sponge mine timer`
   only changes the interval and restarts the countdown while the running fill continues, and the
   next reset uses the new interval.
 
-### 5. Persistence and countdowns
+### 6. Persistence and countdowns
 
 Mines, block percentages, timer durations, the absolute time of the next reset, a pending reset
-flag and each mine's permission node are stored in `plugins/SpongeKits/mines.yml`. Timers resume after a server restart,
-`/sponge reload` or a crash: a countdown continues from where it was, an overdue mine resets as
-soon as the server is up, and a fill that was interrupted by a shutdown or reload starts again.
-Timers do not tick while the server is offline, so a mine whose reset time passed while the
-server was offline resets right after startup.
+flag, each mine's permission node and its optional broadcast overrides are stored in
+`plugins/SpongeKits/mines.yml`. Timers resume after a server restart, `/sponge reload` or a crash:
+a countdown continues from where it was, an overdue mine resets as soon as the server is up, and
+a fill that was interrupted by a shutdown or reload starts again. Timers do not tick while the
+server is offline, so a mine whose reset time passed while the server was offline resets right
+after startup.
 
-### 6. Placeholders and configuration
+### 7. Placeholders and configuration
 
 The optional PlaceholderAPI expansion adds `%sponge_mine_<name>_time%`,
 `%sponge_mine_<name>_seconds%`, `%sponge_mine_<name>_interval%` and
@@ -659,11 +744,15 @@ in the `mines` section of `config.yml` (`wand`, `settings`, `broadcast-reset`, `
 `reset-broadcast`, `reset-manual`, `reset-actionbar`, `permission`, `formats`, `placeholders`,
 every command message such as `wand-given`, `pos1-set`, `pos2-set`, `created`, `already-exists`,
 `not-found`, `no-selection`, `different-worlds`, `invalid-block`, `invalid-percentage`,
-`blocks-set`, `invalid-time`, `timer-set`, `deleted`, `permission-updated`, `no-permission`,
-plus `list-header`, `list-entry`, `list-empty`, `list-no-blocks` and the `help` lines;
-`usage-text.mine-*` and `help.mine` remain for subcommand usage errors and the main `/sponge`
-help page). The configured prefix is added to chat messages, but not to `mines.help` or the
-`mines.list-*` lines.
+`blocks-set`, `invalid-time`, `timer-set`, `deleted`, `permission-updated`, `no-permission`;
+`broadcast-info-header`, `broadcast-info-line`, `broadcast-source-override`,
+`broadcast-source-default`, `broadcast-updated`, `broadcast-inherited`, `broadcast-cleared`,
+`invalid-boolean`, `invalid-radius`; `list-header`, `list-entry`, `list-empty`, `list-no-blocks`;
+and the `help` lines plus `help-broadcast`; `usage-text.mine-*` and `help.mine` remain for
+subcommand usage errors and the main `/sponge` help page). The configured prefix is added to
+chat messages, but not to `mines.help`, `mines.help-broadcast`, the `mines.broadcast-info-*`
+lines or the `mines.list-*` lines. Per-mine overrides are stored in `mines.yml`, not
+`config.yml`.
 Changes apply after `/sponge reload`; a reload also re-reads `mines.yml`, so edits to mine
 regions, blocks or timers take effect without a restart. If `mines.yml` has a YAML error, the
 reload reports failure and the previous mines stay active.
@@ -729,16 +818,20 @@ The file contains:
   `glint`, `name`, `lore` and optional `url`).
 - **Mines:** `mines` (`wand.material`, `wand.name`, `wand.lore`; `settings.blocks-per-tick`,
   `max-volume`, `teleport-players`; `broadcast-reset`, `reset-radius`, `reset-broadcast`,
-  `reset-manual`, `reset-actionbar`; `permission.message-cooldown` and `permission.none-text`;
+  `reset-manual`, `reset-actionbar`; `broadcast-info-header`, `broadcast-info-line`,
+  `broadcast-source-override`, `broadcast-source-default`, `broadcast-updated`,
+  `broadcast-inherited`, `broadcast-cleared`, `invalid-boolean`, `invalid-radius`;
+  `permission.message-cooldown` and `permission.none-text`;
   `formats.countdown`, `interval` and `units.days/hours/minutes/seconds`;
   `placeholders.no-timer`; `wand-given`, `pos1-set`, `pos1-set-first`, `pos2-set`,
   `pos2-set-first`, `no-selection`, `different-worlds`, `invalid-name`, `already-exists`,
   `not-found`, `volume-too-large`, `created`, `invalid-block`, `invalid-percentage`,
   `percent-sum`, `blocks-set`, `invalid-time`, `timer-set`, `no-composition`, `world-missing`,
   `permission-info`, `permission-updated`, `invalid-permission`, `no-permission`, `deleted`;
-  `list-header`, `list-entry`, `list-empty`, `list-no-blocks` and the `help` lines;
-  `usage-text.mine-*` and `help.mine` for subcommand usage errors and the main `/sponge` help
-  page). Every player-facing text is in `config.yml`; `/sponge reload` re-reads it live.
+  `list-header`, `list-entry`, `list-empty`, `list-no-blocks`; the `help` lines and
+  `help-broadcast`; `usage-text.mine-*` and `help.mine` for subcommand usage errors and the main
+  `/sponge` help page). Every player-facing text is in `config.yml`; `/sponge reload` re-reads it
+  live. Per-mine overrides live in `mines.yml`.
 - **Invalid amount reasons:** `invalid-amount-reasons` fills the `{reason}` placeholder of the
   `invalid-amount` message (`missing`, `empty`, `unknown_suffix`, `invalid_number`, `negative`,
   `too_large`, `too_small`, `out_of_range`, `invalid`).
@@ -841,6 +934,11 @@ mines:
   coalmine:
     world: world
     permission: sponge.mine.coalmine
+    broadcast-reset: false
+    reset-radius: 64
+    reset-broadcast: "<yellow>Mine {mine} is regenerating.</yellow>"
+    reset-manual: "<green>Mine {mine} is resetting {blocks} blocks.</green>"
+    reset-actionbar: "<green>Mine {mine} is filling now.</green>"
     min-x: 200
     min-y: 120
     min-z: 200
@@ -857,8 +955,9 @@ mines:
       percent: 1.0
 ```
 
-- `mines.yml` is written on every change (create, set, timer, reset start, reset completion and
-  delete) and on shutdown, again using a temporary file and atomic replace.
+- `mines.yml` is written on every change (create, set, timer, reset start, reset completion,
+  broadcast override change and delete) and on shutdown, again using a temporary file and atomic
+  replace.
 - `timer-seconds` is the reset interval (`0` means no timer) and `next-reset-at` is the epoch
   milliseconds of the next automatic reset. On startup, after `/sponge reload` and after a crash,
   the countdown continues from `next-reset-at`; when that time has already passed, the mine
@@ -868,7 +967,13 @@ mines:
 - `permission` is the node required to break blocks inside the mine (new mines get
   `sponge.mine.<name>`). An empty value or `none` means every player can mine there. Mines from
   older versions without this field get `sponge.mine.<name>` and are saved with the field on
-  startup; an invalid value falls back to the default node with a console warning.
+  startup; an invalid value falls back to the default node with a console warning. The node is
+  registered with Bukkit's `PluginManager` while at least one mine uses it, so permission
+  plugins such as LuckPerms show it in `/lp tree` and tab completion.
+- `broadcast-reset`, `reset-radius`, `reset-broadcast`, `reset-manual` and `reset-actionbar` are
+  optional per-mine overrides. Fields that are absent use the global `mines.*` values from
+  `config.yml`; `/sponge mine broadcast <name> reset` removes all five fields. Invalid override
+  values are skipped with a console warning and the config.yml value is used instead.
 - Entries with a bad name, missing coordinates, a volume above the hard limit or unknown blocks
   are skipped with a warning in the server console; percentages that do not add up to 100 are
   still used as relative weights. A corrupt file on startup is moved aside as
@@ -882,7 +987,7 @@ mines:
 mvn -B -ntp clean package
 ```
 
-The plugin jar is written to `target/SpongeKits-1.7.2.jar`. Copy it into the server's `plugins/`
+The plugin jar is written to `target/SpongeKits-1.7.3.jar`. Copy it into the server's `plugins/`
 folder and restart the server. The build uses `-Xlint:all` and compiles without warnings.
 PlaceholderAPI `2.11.6` is a `provided` (compile-only) dependency, so it is not downloaded or
 bundled at runtime; install it on the server only if you want to use `%sponge_...%` placeholders.
@@ -894,9 +999,9 @@ Actions tab):
 
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
-3. Reads the version from `pom.xml` (`1.7.2`).
+3. Reads the version from `pom.xml` (`1.7.3`).
 4. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
-5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.7.2**,
-   `https://github.com/49TB/Spongekits/releases/tag/v1.7.2`) and marks it as the latest release,
+5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.7.3**,
+   `https://github.com/49TB/Spongekits/releases/tag/v1.7.3`) and marks it as the latest release,
    so the plugin can be downloaded as a plain `.jar` without the artifact zip. Older releases such
    as the previous `latest` build stay online unchanged.
