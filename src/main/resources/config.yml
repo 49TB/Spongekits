@@ -844,15 +844,17 @@ mines:
 # ------------------------------------------------------------
 # Duel arenas are saved in arenas.yml. Every arena is a cuboid region with two
 # spawn points. Players open the duel menu with /duel <player>, pick rules and
-# send a request. After acceptance both players get a preparation lock, are
-# teleported to the arena spawns for a countdown and fight best of 2N-1 rounds.
+# send a request. After acceptance both players get a timed preparation phase
+# with an on-screen countdown (default 10 seconds), are teleported to the arena
+# spawns for a countdown and fight best of 2N-1 rounds.
 # Every duel chat message, button, hover text, GUI title, item name and lore
 # line lives in this section (the configured prefix is added to chat messages).
 duels:
   # Timing, limits and queue rules.
   settings:
-    # Seconds of inventory lock before the first round (and before the teleport).
-    preparation-seconds: 30
+    # Seconds to prepare before the first round (and before the teleport). An on-screen
+    # action bar counts down every second and players may sort their own inventory.
+    preparation-seconds: 10
     # Seconds of the title countdown (5, 4, 3, 2, 1) with the movement lock.
     countdown-seconds: 5
     # Seconds between two rounds while the arena is restored.
@@ -896,6 +898,110 @@ duels:
     fade-in: 0
     stay: 25
     fade-out: 5
+  # ELO rating math and the persistent duel record (stored per player in balances.yml).
+  elo:
+    # ELO of a player who has never played a duel.
+    starting-elo: 1000
+    # K-factor of the standard Elo formula: higher values give bigger rating changes.
+    k-factor: 32
+    # A loss can never take a player below this ELO floor.
+    min-elo: 0
+    # When true, only completed duels with Keep Inventory ON change ELO and the duel record.
+    require-keep-inventory: false
+  # Ranked tiers, sorted by min-elo when loaded. Add, remove or rename tiers freely.
+  # display is parsed with MiniMessage (legacy color codes also work); icon is shown in
+  # front of the rank on the results screen and in /duel stats.
+  ranks:
+    tiers:
+      bronze:
+        min-elo: 0
+        display: "<#CD7F32>Bronze"
+        icon: "●"
+      silver:
+        min-elo: 1000
+        display: "<gray>Silver"
+        icon: "●"
+      gold:
+        min-elo: 1200
+        display: "<gold>Gold"
+        icon: "★"
+      platinum:
+        min-elo: 1400
+        display: "<aqua>Platinum"
+        icon: "★"
+      diamond:
+        min-elo: 1600
+        display: "<#4EE2EC>Diamond"
+        icon: "◆"
+      master:
+        min-elo: 1900
+        display: "<light_purple>Master"
+        icon: "◆"
+      sponge_champion:
+        min-elo: 2200
+        display: "<gradient:#FCD05C:#FFE9AF><bold>Sponge Champion</bold></gradient>"
+        icon: "✦"
+  # /duel stats [player] output (no prefix). Placeholders: {player}, {rank}, {rank_icon},
+  # {rank_id}, {elo}, {elo_raw}, {wins}, {losses}, {streak}, {best_streak}, {current_rank},
+  # {next_rank}, {bar}, {percent}.
+  stats:
+    header: "<gradient:#FFE090:#FFC326><bold>Duel Stats</bold></gradient> <dark_gray>»</dark_gray> <white>{player}</white>"
+    rank: "<#555555>| <gray>Rank: {rank_icon} {rank} <dark_gray>(<white>{elo}</white> ELO)</dark_gray>"
+    record: "<#555555>| <gray>Wins: <green>{wins}</green> <dark_gray>|</dark_gray> <gray>Losses: <red>{losses}</red> <dark_gray>|</dark_gray> <gray>Win Streak: <white>{streak}</white> <dark_gray>|</dark_gray> <gray>Best: <white>{best_streak}</white></gray>"
+    progress: "<#555555>| <gray>Progress: {current_rank} {bar} {next_rank} <white>({percent}%)</white></gray>"
+    player-not-found: "<red>Player <white>{player}</white> was not found.</red>"
+  # 3D Display Entity results screen shown in front of each player when a match ends.
+  # Every viewer gets their own TextDisplay entities (dark backdrop card, FIXED billboard)
+  # that are shown only to them. All texts are editable below.
+  results-screen:
+    # Seconds the screen stays visible before both players are teleported home. 0 turns it off.
+    duration-seconds: 5
+    # Distance in blocks in front of each player at eye height.
+    distance: 3.0
+    # Ticks the progress bar animates from the old ELO to the new ELO (30 ticks = 1.5 s).
+    animation-ticks: 30
+    # Overall size multiplier of the whole card.
+    scale: 1.0
+    backdrop:
+      # Dark card color as alpha,red,green,blue (default: 210,15,17,23).
+      argb: "210,15,17,23"
+      # Width of the card: number of spaces in its single line (4 pixels each).
+      spaces: 62
+      scale-x: 1.0
+      scale-y: 11.0
+    # Text sizes of the rows relative to the card.
+    text-scale:
+      title: 0.85
+      outcome: 1.65
+      details: 1.0
+      rank-change: 0.8
+      progress: 0.75
+      footer: 0.75
+    # Screen texts. Placeholders: {player}, {opponent}, {rank}, {rank_icon}, {rank_id},
+    # {old_rank}, {old_rank_icon}, {new_rank}, {new_rank_icon}, {elo}, {elo_raw}, {old_elo},
+    # {new_elo}, {delta} (+24 or -22), {delta_amount}, {current_rank}, {next_rank}, {left_rank},
+    # {right_rank}, {bar}, {percent}, {score}, {own_score}, {opponent_score}, {wins},
+    # {losses}, {streak}, {best_streak}.
+    progress-bar:
+      length: 10
+      filled-char: "█"
+      partial-char: "▌"
+      empty-char: "░"
+      filled-style: "<gradient:#FCD05C:#FFE9AF><bold>{segments}</bold></gradient>"
+      empty-style: "<dark_gray>{segments}</dark_gray>"
+      highlight-style: "<gradient:#7CFC00:#FCD05C><bold>{segments}</bold></gradient>"
+    title: "<gray><bold>MATCH RESULTS</bold></gray>"
+    victory: "<green><bold>VICTORY</bold></green>"
+    defeat: "<red><bold>DEFEAT</bold></red>"
+    rank-line: "{rank_icon} {rank} <dark_gray>•</dark_gray> <white>{elo} ELO</white>"
+    delta-gain: "<green><bold>{delta} ELO</bold></green>"
+    delta-loss: "<red><bold>{delta} ELO</bold></red>"
+    delta-none: "<gray>No ELO change</gray>"
+    rank-up: "<gradient:#FCD05C:#FFE9AF><bold>RANK UP!</bold></gradient> <gray>{old_rank} <dark_gray>→</dark_gray></gray> {new_rank}"
+    rank-down: "<red><bold>RANK DOWN</bold></red> <gray>{old_rank} <dark_gray>→</dark_gray></gray> {new_rank}"
+    progress-line: "{current_rank}  {bar}  {next_rank}"
+    max-rank: "<gold><bold>MAX</bold></gold>"
+    footer: "<gray>Final score: <white>{score}</white> <dark_gray>|</dark_gray> <gray>Wins: <white>{wins}</white> <dark_gray>|</dark_gray> <gray>Losses: <white>{losses}</white> <dark_gray>|</dark_gray> <gray>Streak: <white>{streak}</white></gray>"
   # Paper 1.21.11 dialog opened by clicking the CLOCK item in the duel menu.
   # The slider uses min-first-to, max-first-to and step 1.
   # slider-label-format: first %s is the slider label, second %s is the value.
@@ -911,8 +1017,9 @@ duels:
     confirm-hover: "<gray>Save the selected match length and return to the duel menu.</gray>"
     cancel-button: "<red><bold>CANCEL</bold></red>"
     cancel-hover: "<gray>Keep <white>First to {first_to}</white> and return to the duel menu.</gray>"
-  # Duel menus. Placeholders: {player} (target), {rank}, {elo}, {ping},
-  # {first_to}, {best_of}, {keep_inventory}, {building}, {rekit}, {value}.
+  # Duel menus. Placeholders: {player} (target), {rank}, {rank_icon}, {rank_id}, {elo}, {elo_raw},
+  # {wins}, {losses}, {streak}, {best_streak}, {ping}, {first_to}, {best_of},
+  # {keep_inventory}, {building}, {rekit}, {value}.
   gui:
     # Main 27-slot duel menu: settings (11), player head (13), match length (15),
     # CANCEL red glass (20) and CONFIRM lime glass (24).
@@ -1012,13 +1119,14 @@ duels:
       hover: "<gray>Cancel the duel preparation.</gray>"
   # Chat messages (the configured prefix is added).
   # Common placeholders: {player} (opponent/target/challenger), {opponent}, {target},
-  # {challenger}, {seconds}, {round}, {first_to}, {best_of}, {keep_inventory}, {building},
+  # {challenger}, {rank}, {rank_icon}, {elo}, {elo_raw} (all about that other player),
+  # {seconds}, {round}, {first_to}, {best_of}, {keep_inventory}, {building},
   # {rekit}, {score1}, {score2}, {score}, {arena}. Title keys take the same placeholders.
   messages:
     player-not-found: "<red>Player <white>{player}</white> is not online.</red>"
     cannot-duel-self: "<red>You cannot duel yourself.</red>"
-    request-sent: "<#FFE090>You sent a duel request to <white>{player}</white>. <gray>First to <white>{first_to}</white> <dark_gray>|</dark_gray> <gray>Keep Inventory: <white>{keep_inventory}</white> <dark_gray>|</dark_gray> <gray>Building: <white>{building}</white> <dark_gray>|</dark_gray> <gray>ReKit: <white>{rekit}</white></gray>"
-    request-received: "<#FFE090><bold>DUEL REQUEST</bold> <dark_gray>»</dark_gray> <white>{player}</white> <gray>wants to duel. First to <white>{first_to}</white> <dark_gray>|</dark_gray> <gray>Keep Inventory: <white>{keep_inventory}</white> <dark_gray>|</dark_gray> <gray>Building: <white>{building}</white> <dark_gray>|</dark_gray> <gray>ReKit: <white>{rekit}</white> {view_button} {accept_button}"
+    request-sent: "<#FFE090>You sent a duel request to <white>{player}</white>. <gray>First to <white>{first_to}</white> <dark_gray>|</dark_gray> <gray>Keep Inventory: <white>{keep_inventory}</white> <dark_gray>|</dark_gray> <gray>Building: <white>{building}</white> <dark_gray>|</dark_gray> <gray>ReKit: <white>{rekit}</white> <dark_gray>|</dark_gray> <gray>Rank: {rank_icon} {rank} <gray>(<white>{elo}</white> ELO)</gray>"
+    request-received: "<#FFE090><bold>DUEL REQUEST</bold> <dark_gray>»</dark_gray> <white>{player}</white> <gray>wants to duel. First to <white>{first_to}</white> <dark_gray>|</dark_gray> <gray>Keep Inventory: <white>{keep_inventory}</white> <dark_gray>|</dark_gray> <gray>Building: <white>{building}</white> <dark_gray>|</dark_gray> <gray>ReKit: <white>{rekit}</white> <dark_gray>|</dark_gray> <gray>Rank: {rank_icon} {rank} <gray>(<white>{elo}</white> ELO)</gray> {view_button} {accept_button}"
     request-cooldown: "<red>Wait <white>{seconds}</white> second(s) before sending another duel request to <white>{player}</white>.</red>"
     request-pending: "<red>You already have a pending duel request to <white>{player}</white>. Wait until it is accepted or expires.</red>"
     request-expired: "<gray>Your duel request to <white>{player}</white> expired.</gray>"
@@ -1029,7 +1137,8 @@ duels:
     challenger-busy: "<red>You cannot send a duel request while you are in a duel.</red>"
     you-busy: "<red>You are already in a duel.</red>"
     arena-unavailable: "<red>No duel arena is free right now. Ask an admin to set up and free an arena.</red>"
-    preparing: "<#FFE090><bold>FINAL PREPARATION</bold> <dark_gray>»</dark_gray> <gray>You have <white>{seconds}</white> seconds to prepare against <white>{player}</white>. Your inventory is locked. {view_button} {cancel_button}"
+    preparing: "<#FFE090><bold>FINAL PREPARATION</bold> <dark_gray>»</dark_gray> <gray>You have <white>{seconds}</white> seconds to prepare against <white>{player}</white>. Click items inside your own inventory to organize them; dropping, picking up and containers are blocked. {view_button} {cancel_button}"
+    preparation-actionbar: "<#FFE090>Preparation: <white>{seconds}s</white> <dark_gray>|</dark_gray> <gray>Organize your hotbar!"
     preparation-cancelled: "<yellow>Duel preparation was cancelled.</yellow>"
     preparation-cancelled-other: "<yellow><white>{player}</white> cancelled the duel preparation.</yellow>"
     preparation-cancel-none: "<red>You are not in duel preparation.</red>"
@@ -1060,6 +1169,7 @@ duels:
     - "<#555555>| <white>/duel accept <player></white> <dark_gray>-</dark_gray> <gray>Accept a duel request.</gray>"
     - "<#555555>| <white>/duel cancel</white> <dark_gray>-</dark_gray> <gray>Cancel duel preparation.</gray>"
     - "<#555555>| <white>/duel preview <player></white> <dark_gray>-</dark_gray> <gray>Preview your opponent's inventory.</gray>"
+    - "<#555555>| <white>/duel stats [player]</white> <dark_gray>-</dark_gray> <gray>Show ELO, rank and duel record.</gray>"
     - "<#555555>| <white>/duel admin ...</white> <dark_gray>-</dark_gray> <gray>Set up duel arenas (admins).</gray>"
   # Arena setup commands: /duel admin ... and /sponge duel ... (permission sponge.admin).
   admin:

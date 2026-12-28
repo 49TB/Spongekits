@@ -12,6 +12,7 @@ import net.spongekits.duel.ArenaManager;
 import net.spongekits.duel.DuelCommand;
 import net.spongekits.duel.DuelGuiManager;
 import net.spongekits.duel.DuelManager;
+import net.spongekits.duel.DuelStatsService;
 import net.spongekits.economy.EconomyManager;
 import net.spongekits.economy.PlayerAccountListener;
 import net.spongekits.economy.YamlBalanceStore;
@@ -70,7 +71,8 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         }
 
         CoinItems coins = new CoinItems(this, config);
-        economy = new EconomyManager(new YamlBalanceStore(getDataFolder(), getLogger()), getLogger());
+        economy = new EconomyManager(new YamlBalanceStore(getDataFolder(), getLogger(), config.duelStartingElo()), getLogger());
+        economy.setDefaultElo(config.duelStartingElo());
         economy.load();
         for (Player online : getServer().getOnlinePlayers()) {
             economy.recordPlayer(online);
@@ -86,7 +88,8 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         if (!arenaManager.reload()) {
             getLogger().severe("Could not load arenas.yml. Duel arenas are empty until the file is fixed and /sponge reload succeeds.");
         }
-        duelManager = new DuelManager(this, config, arenaManager);
+        DuelStatsService duelStats = new DuelStatsService(economy, config);
+        duelManager = new DuelManager(this, config, arenaManager, duelStats);
         duelGuiManager = new DuelGuiManager(this, config, duelManager);
         DuelCommand duelCommand = new DuelCommand(config, duelManager, arenaManager, duelGuiManager);
 
@@ -142,7 +145,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         playtimeTask = getServer().getScheduler().runTaskTimer(this, economy::flushPlaytime,
                 PLAYTIME_FLUSH_PERIOD_TICKS, PLAYTIME_FLUSH_PERIOD_TICKS);
         hologramManager.start();
-        getLogger().info("SpongeKits enabled. Balances and stats are stored in balances.yml, holograms in holograms.yml, mines in mines.yml, duel arenas in arenas.yml, settings in config.yml and shop data in shop.yml.");
+        getLogger().info("SpongeKits enabled. Balances, stats and duel ELO are stored in balances.yml, holograms in holograms.yml, mines in mines.yml, duel arenas in arenas.yml, settings in config.yml and shop data in shop.yml.");
     }
 
     /**
@@ -159,7 +162,8 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             return;
         }
         try {
-            PlaceholderHook hook = new PlaceholderApiHook(this, economy, config, mineManager);
+            PlaceholderHook hook = new PlaceholderApiHook(this, economy, config, mineManager,
+                    duelManager == null ? null : duelManager.statsService());
             hook.register();
             placeholderHook = hook;
         } catch (LinkageError | RuntimeException e) {

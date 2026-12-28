@@ -528,11 +528,33 @@ public final class DuelGuiManager implements Listener {
         resolvers.add(Placeholder.unparsed("player", name));
         resolvers.add(Placeholder.unparsed("target", name));
         resolvers.add(Placeholder.unparsed("opponent", name));
-        UUID targetId = target != null ? target.getUniqueId() : new UUID(0L, 0L);
-        resolvers.add(Placeholder.unparsed("rank", target != null
-                ? duelManager.rankProvider().rank(targetId) : DuelRankProvider.DEFAULT_RANK));
-        resolvers.add(Placeholder.unparsed("elo", Integer.toString(target != null
-                ? duelManager.ratingProvider().elo(targetId) : DuelRatingProvider.DEFAULT_ELO)));
+        UUID targetId = target != null ? target.getUniqueId() : null;
+        int elo = targetId != null ? duelManager.ratingProvider().elo(targetId) : DuelRatingProvider.DEFAULT_ELO;
+        String rankText = targetId != null ? duelManager.rankProvider().rank(targetId) : DuelRankProvider.DEFAULT_RANK;
+        String rankIcon = "";
+        int wins = 0;
+        int losses = 0;
+        int streak = 0;
+        int bestStreak = 0;
+        DuelStatsService stats = duelManager.statsService();
+        if (stats != null) {
+            DuelStatsService.DuelSnapshot snapshot = stats.snapshot(targetId, name);
+            elo = snapshot.elo();
+            rankText = snapshot.tier().display();
+            rankIcon = snapshot.tier().icon();
+            wins = snapshot.wins();
+            losses = snapshot.losses();
+            streak = snapshot.streak();
+            bestStreak = snapshot.bestStreak();
+        }
+        resolvers.add(Placeholder.component("rank", Text.parse(rankText == null ? "" : rankText)));
+        resolvers.add(Placeholder.unparsed("rank_icon", rankIcon == null ? "" : rankIcon));
+        resolvers.add(Placeholder.unparsed("elo", config.raw(elo)));
+        resolvers.add(Placeholder.unparsed("elo_raw", Integer.toString(elo)));
+        resolvers.add(Placeholder.unparsed("wins", Integer.toString(wins)));
+        resolvers.add(Placeholder.unparsed("losses", Integer.toString(losses)));
+        resolvers.add(Placeholder.unparsed("streak", Integer.toString(streak)));
+        resolvers.add(Placeholder.unparsed("best_streak", Integer.toString(bestStreak)));
         resolvers.add(Placeholder.unparsed("ping", Integer.toString(
                 target != null && target.isOnline() ? target.getPing() : 0)));
         addSettingsResolvers(resolvers, settings);

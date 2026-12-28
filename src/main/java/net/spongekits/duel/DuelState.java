@@ -7,7 +7,7 @@ package net.spongekits.duel;
 public enum DuelState {
     /** A challenge was sent and waits for the target to accept it. */
     REQUESTED,
-    /** The 30-second preparation lock before the players are teleported. */
+    /** The preparation phase before the players are teleported (default 10 seconds). */
     PREPARING,
     /** The 5-second countdown with the movement lock. */
     COUNTDOWN,

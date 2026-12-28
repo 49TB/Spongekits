@@ -7,8 +7,11 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.title.Title;
 import net.spongekits.config.PluginConfig;
+import net.spongekits.util.Text;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
@@ -27,12 +30,15 @@ import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
@@ -42,9 +48,9 @@ import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
-import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -65,14 +71,16 @@ import java.util.logging.Level;
 
 /**
  * Owns every duel request and every running duel session: validation, the
- * preparation lock, countdown, combat rules, round flow, inventory matrix,
- * arena protection and disconnect or shutdown cleanup.
+ * preparation countdown, combat rules (including Totem of Undying handling),
+ * round flow, ELO and results screen lifecycle, inventory matrix, arena
+ * protection and disconnect or shutdown cleanup.
  */
 public final class DuelManager implements Listener {
 
     private final Plugin plugin;
     private final PluginConfig config;
     private final ArenaManager arenaManager;
+    private final DuelStatsService statsService;
     private final DuelRatingProvider ratingProvider;
     private final DuelRankProvider rankProvider;
     private final SecureRandom random = new SecureRandom();
@@ -90,16 +98,30 @@ public final class DuelManager implements Listener {
     private BukkitTask requestCleanupTask;
 
     public DuelManager(Plugin plugin, PluginConfig config, ArenaManager arenaManager) {
-        this(plugin, config, arenaManager, new DuelRatingProvider() {
+        this(plugin, config, arenaManager, null, new DuelRatingProvider() {
         }, new DuelRankProvider() {
         });
     }
 
+    public DuelManager(Plugin plugin, PluginConfig config, ArenaManager arenaManager, DuelStatsService statsService) {
+        this(plugin, config, arenaManager, statsService,
+                statsService == null ? new DuelRatingProvider() {
+                } : statsService,
+                statsService == null ? new DuelRankProvider() {
+                } : statsService);
+    }
+
     public DuelManager(Plugin plugin, PluginConfig config, ArenaManager arenaManager,
                        DuelRatingProvider ratingProvider, DuelRankProvider rankProvider) {
+        this(plugin, config, arenaManager, null, ratingProvider, rankProvider);
+    }
+
+    private DuelManager(Plugin plugin, PluginConfig config, ArenaManager arenaManager, DuelStatsService statsService,
+                        DuelRatingProvider ratingProvider, DuelRankProvider rankProvider) {
         this.plugin = plugin;
         this.config = config;
         this.arenaManager = arenaManager;
+        this.statsService = statsService;
         this.ratingProvider = ratingProvider == null ? new DuelRatingProvider() {
         } : ratingProvider;
         this.rankProvider = rankProvider == null ? new DuelRankProvider() {
@@ -122,11 +144,17 @@ public final class DuelManager implements Listener {
         return rankProvider;
     }
 
-    /** Starts the request expiry task. Called once when the plugin enables. */
+    /** Persistent ELO and rank service, or {@code null} when the default providers are used. */
+    public DuelStatsService statsService() {
+        return statsService;
+    }
+
+    /** Starts the request expiry task and removes orphan results-screen displays. Called on enable. */
     public void start() {
         if (requestCleanupTask != null) {
             return;
         }
+        cleanupOrphanDisplays();
         requestCleanupTask = Bukkit.getScheduler().runTaskTimer(plugin, this::cleanupRequests, 20L, 20L);
     }
 
@@ -199,13 +227,13 @@ public final class DuelManager implements Listener {
         incomingRequests.computeIfAbsent(target.getUniqueId(), key -> new ArrayList<>()).add(request);
         requestCooldowns.computeIfAbsent(challenger.getUniqueId(), key -> new HashMap<>())
                 .put(target.getUniqueId(), now);
-        config.send(challenger, "duels.messages.request-sent", requestResolvers(clamped, target.getName()));
+        config.send(challenger, "duels.messages.request-sent", requestResolvers(target.getUniqueId(), target.getName(), clamped));
         sendRequestReceived(target, request);
         return true;
     }
 
     private void sendRequestReceived(Player target, DuelRequest request) {
-        TagResolver[] base = requestResolvers(request.settings(), request.challengerName());
+        TagResolver[] base = requestResolvers(request.challenger(), request.challengerName(), request.settings());
         Component viewButton = chatButton("view",
                 "/duel preview " + request.challengerName() + " " + request.token(), base);
         Component acceptButton = chatButton("accept",
@@ -369,13 +397,45 @@ public final class DuelManager implements Listener {
         target.closeInventory();
         sendPreparationMessage(challenger, session, target.getName());
         sendPreparationMessage(target, session, challenger.getName());
-        long delayTicks = Math.max(1L, config.duelPreparationSeconds() * 20L);
-        session.setTask(Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            session.setTask(null);
-            if (session.isActive() && session.state() == DuelState.PREPARING) {
-                beginArenaPhase(session);
+        int preparationSeconds = config.duelPreparationSeconds();
+        int[] remaining = {preparationSeconds};
+        sendPreparationActionbar(session, preparationSeconds);
+        session.setTask(Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            if (!session.isActive() || session.state() != DuelState.PREPARING) {
+                session.cancelTask();
+                return;
             }
-        }, delayTicks));
+            remaining[0]--;
+            if (remaining[0] <= 0) {
+                session.cancelTask();
+                beginArenaPhase(session);
+                return;
+            }
+            sendPreparationActionbar(session, remaining[0]);
+        }, 20L, 20L));
+    }
+
+    /** Shows the remaining preparation seconds on the action bar of both players every second. */
+    private void sendPreparationActionbar(DuelSession session, int seconds) {
+        String template = config.string("duels.messages.preparation-actionbar");
+        if (template == null || template.isBlank()) {
+            return;
+        }
+        Player p1 = Bukkit.getPlayer(session.player1());
+        Player p2 = Bukkit.getPlayer(session.player2());
+        if (p1 != null) {
+            sendPreparationActionbar(p1, session, session.player1(), seconds);
+        }
+        if (p2 != null) {
+            sendPreparationActionbar(p2, session, session.player2(), seconds);
+        }
+    }
+
+    private void sendPreparationActionbar(Player player, DuelSession session, UUID viewerId, int seconds) {
+        List<TagResolver> resolvers = new ArrayList<>();
+        withSessionResolvers(resolvers, session, viewerId);
+        resolvers.add(Placeholder.unparsed("seconds", Integer.toString(seconds)));
+        player.sendActionBar(config.component("duels.messages.preparation-actionbar", resolvers.toArray(TagResolver[]::new)));
     }
 
     /**
@@ -406,12 +466,14 @@ public final class DuelManager implements Listener {
             return;
         }
         session.setSnapshot(snapshot);
+        // Close the inventory first so an item on the cursor returns to the inventory and is
+        // part of the saved inventory snapshots below.
+        p1.closeInventory();
+        p2.closeInventory();
         session.setInitialSnapshot(p1.getUniqueId(), cloneItemArray(p1.getInventory().getContents()));
         session.setInitialSnapshot(p2.getUniqueId(), cloneItemArray(p2.getInventory().getContents()));
         session.setRoundStartSnapshot(p1.getUniqueId(), cloneItemArray(p1.getInventory().getContents()));
         session.setRoundStartSnapshot(p2.getUniqueId(), cloneItemArray(p2.getInventory().getContents()));
-        p1.closeInventory();
-        p2.closeInventory();
         session.setRound(1);
         session.setState(DuelState.COUNTDOWN);
         resetVitals(p1);
@@ -437,6 +499,7 @@ public final class DuelManager implements Listener {
     }
 
     private void cleanupSession(DuelSession session) {
+        stopResultsScreen(session);
         session.cancelTask();
         session.deactivate();
         session.setState(DuelState.FINISHED);
@@ -445,6 +508,27 @@ public final class DuelManager implements Listener {
         sessionsByArena.remove(session.arenaName(), session);
         arenaManager.release(session.arenaName());
         session.clearSnapshots();
+    }
+
+    /** Removes the results screen displays and animation task of a session. Safe to call twice. */
+    private void stopResultsScreen(DuelSession session) {
+        DuelResultsScreen screen = session.resultsScreen();
+        if (screen != null) {
+            screen.remove();
+            session.setResultsScreen(null);
+        }
+        session.removeResultEntities();
+    }
+
+    /** Removes results-screen displays left behind by an earlier crash or an unclean shutdown. */
+    private void cleanupOrphanDisplays() {
+        for (World world : Bukkit.getWorlds()) {
+            for (Entity entity : world.getEntities()) {
+                if (entity.getScoreboardTags().contains(DuelResultsScreen.ENTITY_TAG)) {
+                    entity.remove();
+                }
+            }
+        }
     }
 
     /**
@@ -509,11 +593,11 @@ public final class DuelManager implements Listener {
         Player p1 = Bukkit.getPlayer(session.player1());
         Player p2 = Bukkit.getPlayer(session.player2());
         if (p1 != null) {
-            TagResolver[] resolvers = withSessionResolvers(new ArrayList<>(), session, session.name2());
+            TagResolver[] resolvers = withSessionResolvers(new ArrayList<>(), session, session.player1());
             showDuelTitle(p1, secondsTitle(resolvers, seconds), "duels.messages.countdown-subtitle", resolvers);
         }
         if (p2 != null) {
-            TagResolver[] resolvers = withSessionResolvers(new ArrayList<>(), session, session.name1());
+            TagResolver[] resolvers = withSessionResolvers(new ArrayList<>(), session, session.player2());
             showDuelTitle(p2, secondsTitle(resolvers, seconds), "duels.messages.countdown-subtitle", resolvers);
         }
     }
@@ -532,12 +616,12 @@ public final class DuelManager implements Listener {
         Player p1 = Bukkit.getPlayer(session.player1());
         Player p2 = Bukkit.getPlayer(session.player2());
         if (p1 != null) {
-            TagResolver[] resolvers = withSessionResolvers(new ArrayList<>(), session, session.name2());
+            TagResolver[] resolvers = withSessionResolvers(new ArrayList<>(), session, session.player1());
             showDuelTitle(p1, config.component("duels.messages.fight-title", resolvers),
                     config.component("duels.messages.fight-subtitle", resolvers));
         }
         if (p2 != null) {
-            TagResolver[] resolvers = withSessionResolvers(new ArrayList<>(), session, session.name1());
+            TagResolver[] resolvers = withSessionResolvers(new ArrayList<>(), session, session.player2());
             showDuelTitle(p2, config.component("duels.messages.fight-title", resolvers),
                     config.component("duels.messages.fight-subtitle", resolvers));
         }
@@ -594,7 +678,7 @@ public final class DuelManager implements Listener {
     }
 
     private void sendPreparationMessage(Player recipient, DuelSession session, String opponentName) {
-        TagResolver[] base = withSessionResolvers(new ArrayList<>(), session, opponentName);
+        TagResolver[] base = withSessionResolvers(new ArrayList<>(), session, recipient.getUniqueId());
         Component viewButton = chatButton("view",
                 "/duel preview " + opponentName + " " + session.token(), base);
         Component cancelButton = chatButton("cancel", "/duel cancel " + session.token(), base);
@@ -606,6 +690,7 @@ public final class DuelManager implements Listener {
     }
 
     private void cancelSession(DuelSession session, UUID cancellerId) {
+        stopResultsScreen(session);
         session.cancelTask();
         session.deactivate();
         session.setState(DuelState.FINISHED);
@@ -673,21 +758,38 @@ public final class DuelManager implements Listener {
         return label.clickEvent(ClickEvent.runCommand(command)).hoverEvent(HoverEvent.showText(hover));
     }
 
-    private TagResolver[] requestResolvers(DuelSettings settings, String otherName) {
+    private TagResolver[] requestResolvers(UUID playerId, String otherName, DuelSettings settings) {
         List<TagResolver> resolvers = new ArrayList<>();
-        resolvers.add(Placeholder.unparsed("player", otherName));
-        resolvers.add(Placeholder.unparsed("target", otherName));
-        resolvers.add(Placeholder.unparsed("opponent", otherName));
-        resolvers.add(Placeholder.unparsed("challenger", otherName));
+        addNameResolvers(resolvers, playerId, otherName);
         addSettingsResolvers(resolvers, settings);
         return resolvers.toArray(TagResolver[]::new);
     }
 
-    private TagResolver[] withSessionResolvers(List<TagResolver> resolvers, DuelSession session, String otherName) {
-        resolvers.add(Placeholder.unparsed("player", otherName));
-        resolvers.add(Placeholder.unparsed("target", otherName));
-        resolvers.add(Placeholder.unparsed("opponent", otherName));
-        resolvers.add(Placeholder.unparsed("challenger", otherName));
+    /** Adds the shared name placeholders plus the live rank, rank icon and ELO of that player. */
+    private void addNameResolvers(List<TagResolver> resolvers, UUID playerId, String name) {
+        String safeName = name == null ? "" : name;
+        resolvers.add(Placeholder.unparsed("player", safeName));
+        resolvers.add(Placeholder.unparsed("target", safeName));
+        resolvers.add(Placeholder.unparsed("opponent", safeName));
+        resolvers.add(Placeholder.unparsed("challenger", safeName));
+        int elo = playerId == null ? DuelRatingProvider.DEFAULT_ELO : ratingProvider.elo(playerId);
+        String rank = playerId == null ? DuelRankProvider.DEFAULT_RANK : rankProvider.rank(playerId);
+        resolvers.add(Placeholder.component("rank", Text.parse(rank == null ? "" : rank)));
+        resolvers.add(Placeholder.unparsed("rank_icon", rankIcon(playerId, elo)));
+        resolvers.add(Placeholder.unparsed("elo", config.raw(elo)));
+        resolvers.add(Placeholder.unparsed("elo_raw", Integer.toString(elo)));
+    }
+
+    private String rankIcon(UUID playerId, int elo) {
+        if (statsService == null || playerId == null) {
+            return "";
+        }
+        return statsService.tier(elo).icon();
+    }
+
+    private TagResolver[] withSessionResolvers(List<TagResolver> resolvers, DuelSession session, UUID viewerId) {
+        UUID otherId = session.other(viewerId);
+        addNameResolvers(resolvers, otherId, session.nameOf(otherId));
         resolvers.add(Placeholder.unparsed("arena", session.arenaName()));
         resolvers.add(Placeholder.unparsed("round", Integer.toString(session.round())));
         resolvers.add(Placeholder.unparsed("score1", Integer.toString(session.wins1())));
@@ -728,12 +830,14 @@ public final class DuelManager implements Listener {
         sessionsByArena.clear();
         arenaManager.releaseAll();
         pendingReturns.clear();
+        cleanupOrphanDisplays();
     }
 
     private void emergencyCleanup(DuelSession session) {
         if (session == null) {
             return;
         }
+        stopResultsScreen(session);
         session.cancelTask();
         session.deactivate();
         session.setState(DuelState.FINISHED);
@@ -831,6 +935,11 @@ public final class DuelManager implements Listener {
             }
             double remaining = victim.getHealth() + victim.getAbsorptionAmount() - event.getFinalDamage();
             if (remaining <= 1.0E-6) {
+                // Let vanilla pop a held Totem of Undying and keep the round going. Void, /kill
+                // and similar out-of-world damage cannot be saved by a totem.
+                if (holdsTotem(victim) && totemCanSave(event.getCause())) {
+                    return;
+                }
                 event.setCancelled(true);
                 Player winner = Bukkit.getPlayer(session.other(victim.getUniqueId()));
                 if (winner != null && winner.isOnline()) {
@@ -858,6 +967,17 @@ public final class DuelManager implements Listener {
             return shooter;
         }
         return null;
+    }
+
+    /** True when the player holds a Totem of Undying in the main hand or the off hand. */
+    private static boolean holdsTotem(Player player) {
+        return player.getInventory().getItemInMainHand().getType() == Material.TOTEM_OF_UNDYING
+                || player.getInventory().getItemInOffHand().getType() == Material.TOTEM_OF_UNDYING;
+    }
+
+    /** Totems never activate against out-of-world damage such as the void or /kill. */
+    private static boolean totemCanSave(DamageCause cause) {
+        return cause != DamageCause.VOID && cause != DamageCause.KILL && cause != DamageCause.SUICIDE;
     }
 
     /**
@@ -1011,9 +1131,8 @@ public final class DuelManager implements Listener {
         UUID loserId = session.matchLoser();
         String winnerName = winnerId == null ? "" : session.nameOf(winnerId);
         String loserName = loserId == null ? "" : session.nameOf(loserId);
-        String otherName = session.nameOf(session.other(viewerId));
         List<TagResolver> list = new ArrayList<>();
-        withSessionResolvers(list, session, otherName);
+        withSessionResolvers(list, session, viewerId);
         list.add(Placeholder.unparsed("winner", winnerName));
         list.add(Placeholder.unparsed("loser", loserName));
         return list.toArray(TagResolver[]::new);
@@ -1103,6 +1222,8 @@ public final class DuelManager implements Listener {
         UUID winnerId = session.matchWinner();
         UUID loserId = session.matchLoser();
         if (winnerId == null || loserId == null) {
+            session.setRestoreDone(false);
+            session.setResultsDone(true);
             beginMatchCleanup(session);
             return;
         }
@@ -1110,6 +1231,7 @@ public final class DuelManager implements Listener {
         Player loser = Bukkit.getPlayer(loserId);
         resetVitals(winner);
         resetVitals(loser);
+        DuelStatsService.EloChange eloChange = applyElo(session, winnerId, loserId);
         if (winner != null) {
             TagResolver[] resolvers = roundResolvers(session, winnerId);
             showDuelTitle(winner, config.component("duels.messages.match-win-title", resolvers),
@@ -1122,6 +1244,13 @@ public final class DuelManager implements Listener {
                     config.component("duels.messages.match-lose-subtitle", resolvers));
             config.send(loser, "duels.messages.match-lose-message", resolvers);
         }
+        try {
+            startResultsScreen(session, eloChange);
+        } catch (RuntimeException e) {
+            plugin.getLogger().log(Level.WARNING, "Could not start the duel results screen.", e);
+            stopResultsScreen(session);
+            session.setResultsDone(true);
+        }
         long delayTicks = Math.max(0L, config.duelVictoryDelaySeconds() * 20L);
         session.setTask(Bukkit.getScheduler().runTaskLater(plugin, () -> {
             session.setTask(null);
@@ -1131,20 +1260,84 @@ public final class DuelManager implements Listener {
         }, delayTicks));
     }
 
-    /** Restores the arena after the victory delay, then completes the match cleanup. */
+    /** Applies and stores the ELO change of a completed match exactly once. */
+    private DuelStatsService.EloChange applyElo(DuelSession session, UUID winnerId, UUID loserId) {
+        if (statsService == null) {
+            session.setEloChange(null);
+            return null;
+        }
+        try {
+            DuelStatsService.EloChange change = statsService.applyResult(winnerId, session.nameOf(winnerId),
+                    loserId, session.nameOf(loserId), session.settings());
+            session.setEloChange(change);
+            return change;
+        } catch (RuntimeException e) {
+            plugin.getLogger().log(Level.WARNING, "Could not update the duel ELO ratings.", e);
+            session.setEloChange(null);
+            return null;
+        }
+    }
+
+    /** Spawns the personal 3D results screen of both online players and starts its timers. */
+    private void startResultsScreen(DuelSession session, DuelStatsService.EloChange change) {
+        if (statsService == null || change == null || config.duelResultsSeconds() <= 0) {
+            session.setResultsDone(true);
+            return;
+        }
+        DuelResultsScreen screen = new DuelResultsScreen(plugin, config, statsService, session, () -> {
+            session.setResultsDone(true);
+            maybeFinishMatch(session);
+        });
+        UUID winnerId = session.matchWinner();
+        UUID loserId = session.matchLoser();
+        if (winnerId != null && loserId != null) {
+            Player winner = Bukkit.getPlayer(winnerId);
+            if (winner != null && winner.isOnline()) {
+                screen.addViewer(winner, true, change.winner(), change.applied(), session.nameOf(loserId),
+                        session.winsOf(winnerId), session.winsOf(loserId),
+                        statsService.snapshot(winnerId, session.nameOf(winnerId)));
+            }
+            Player loser = Bukkit.getPlayer(loserId);
+            if (loser != null && loser.isOnline()) {
+                screen.addViewer(loser, false, change.loser(), change.applied(), session.nameOf(winnerId),
+                        session.winsOf(loserId), session.winsOf(winnerId),
+                        statsService.snapshot(loserId, session.nameOf(loserId)));
+            }
+        }
+        if (!screen.hasCards()) {
+            session.setResultsDone(true);
+            return;
+        }
+        session.setResultsScreen(screen);
+        screen.start();
+    }
+
+    /** Finishes the match once both the arena restore and the results screen have ended. */
+    private void maybeFinishMatch(DuelSession session) {
+        if (!session.isActive() || session.state() != DuelState.MATCH_END || session.isFinishing()) {
+            return;
+        }
+        if (session.isRestoreDone() && session.isResultsDone()) {
+            completeMatchFinish(session, null);
+        }
+    }
+
+    /** Restores the arena after the victory delay; the match ends when both restore and screen are done. */
     private void beginMatchCleanup(DuelSession session) {
         if (!session.isActive() || session.state() != DuelState.MATCH_END || session.isFinishing()) {
             return;
         }
         ArenaSnapshot snapshot = session.snapshot();
         if (snapshot == null) {
-            completeMatchFinish(session, null);
+            session.setRestoreDone(true);
+            maybeFinishMatch(session);
             return;
         }
         BukkitTask task = snapshot.restoreAsync(plugin, config.duelRestoreBlocksPerTick(), () -> {
             session.setTask(null);
-            if (session.isActive() && session.state() == DuelState.MATCH_END) {
-                completeMatchFinish(session, null);
+            if (session.isActive() && session.state() == DuelState.MATCH_END && !session.isFinishing()) {
+                session.setRestoreDone(true);
+                maybeFinishMatch(session);
             }
         });
         session.setTask(task);
@@ -1307,6 +1500,8 @@ public final class DuelManager implements Listener {
         UUID loserId = quitter.getUniqueId();
         UUID winnerId = session.other(loserId);
         session.setMatchResult(winnerId, loserId, session.spawnFor(loserId));
+        session.setState(DuelState.MATCH_END);
+        applyElo(session, winnerId, loserId);
         Player winner = Bukkit.getPlayer(winnerId);
         if (winner != null && winner.isOnline()) {
             TagResolver[] resolvers = roundResolvers(session, winnerId);
@@ -1398,19 +1593,57 @@ public final class DuelManager implements Listener {
         return session != null && session.state() == DuelState.PREPARING;
     }
 
-    /** Server-side inventory lock: no clicks, shifts, swaps or drops during preparation. */
+    /**
+     * Preparation inventory rules: players may click, drag and sort items inside their own
+     * inventory view (hotbar and main storage), while every click in an external container and
+     * every click outside the window (which would drop the carried stack) is cancelled.
+     */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onLockedInventoryClick(InventoryClickEvent event) {
-        if (event.getWhoClicked() instanceof Player player && isPreparing(player.getUniqueId())) {
+        if (!(event.getWhoClicked() instanceof Player player) || !isPreparing(player.getUniqueId())) {
+            return;
+        }
+        if (!isOwnInventoryView(event.getView())) {
+            event.setCancelled(true);
+            return;
+        }
+        if (event.getClickedInventory() == null) {
+            event.setCancelled(true);
+            return;
+        }
+        // Creative clicks (InventoryCreativeEvent) stay allowed inside the player's own inventory so
+        // creative players can sort too; clicks outside the window are already cancelled above.
+        ClickType click = event.getClick();
+        if (click == ClickType.DROP || click == ClickType.CONTROL_DROP
+                || click == ClickType.WINDOW_BORDER_LEFT || click == ClickType.WINDOW_BORDER_RIGHT) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onLockedInventoryDrag(InventoryDragEvent event) {
-        if (event.getWhoClicked() instanceof Player player && isPreparing(player.getUniqueId())) {
+        if (!(event.getWhoClicked() instanceof Player player) || !isPreparing(player.getUniqueId())) {
+            return;
+        }
+        if (!isOwnInventoryView(event.getView())) {
             event.setCancelled(true);
         }
+    }
+
+    /**
+     * The player's own inventory view (2x2 crafting grid and storage), never an external
+     * container. Crafting tables, ender chests and anvils also have the viewing player as their
+     * holder, so the view type must be the player's own inventory as well.
+     */
+    private static boolean isOwnInventoryView(InventoryView view) {
+        if (view == null) {
+            return false;
+        }
+        InventoryType type = view.getType();
+        if (type != InventoryType.CRAFTING && type != InventoryType.PLAYER) {
+            return false;
+        }
+        return view.getTopInventory().getHolder() instanceof Player;
     }
 
     /**
@@ -1428,18 +1661,15 @@ public final class DuelManager implements Listener {
                 || holder instanceof DuelGuiManager.PreviewHolder) {
             return;
         }
+        InventoryType type = event.getInventory().getType();
+        if ((type == InventoryType.CRAFTING || type == InventoryType.PLAYER) && holder instanceof Player) {
+            return;
+        }
         event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onLockedDrop(PlayerDropItemEvent event) {
-        if (isPreparing(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onLockedSwapHands(PlayerSwapHandItemsEvent event) {
         if (isPreparing(event.getPlayer().getUniqueId())) {
             event.setCancelled(true);
         }

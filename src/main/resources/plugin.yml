@@ -1,10 +1,10 @@
 name: SpongeKits
-version: '2.0.0'
+version: '2.1.0'
 main: net.spongekits.SpongeKitsPlugin
 api-version: '1.21.11'
 authors:
   - SpongeKits
-description: Standalone virtual and physical coin economy with an interactive bank GUI, shop, Rank Info menu, stat leaderboards, customizable holograms, a lag-free mine regeneration system with per-mine permissions registered with Bukkit and per-mine broadcast overrides, a configurable duel system with arenas, snapshot restoration, inventory rules and Paper dialogs, configurable messages and optional PlaceholderAPI placeholders.
+description: Standalone virtual and physical coin economy with an interactive bank GUI, shop, Rank Info menu, stat leaderboards, customizable holograms, a lag-free mine regeneration system with per-mine permissions registered with Bukkit and per-mine broadcast overrides, a configurable duel system with arenas, snapshot restoration, inventory rules, Paper dialogs, persistent ELO ratings, ranked tiers, a 3D results screen and /duel stats, configurable messages and optional PlaceholderAPI placeholders.
 website: https://spongekits.net
 softdepend:
   - PlaceholderAPI
@@ -15,7 +15,7 @@ commands:
     usage: /sponge <bank|bal|pay|baltop|leaderboard|ranks|shop|mine|duel|give|set|reload>
   duel:
     description: Open the duel menu, accept duel requests, preview an opponent's inventory and set up duel arenas.
-    usage: /duel <player|accept|cancel|preview|admin>
+    usage: /duel <player|accept|cancel|preview|stats|admin>
 
 permissions:
   sponge.admin:

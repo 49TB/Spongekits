@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.spongekits.config.PluginConfig;
+import net.spongekits.util.Text;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Handles {@code /duel <player>}, the internal clickable subcommands
@@ -59,6 +61,7 @@ public final class DuelCommand implements CommandExecutor, TabCompleter {
             case "accept" -> handleAccept(sender, args);
             case "cancel" -> handleCancel(sender, args);
             case "preview" -> handlePreview(sender, args);
+            case "stats" -> handleStats(sender, args);
             default -> handleOpen(sender, args);
         }
         return true;
@@ -75,6 +78,7 @@ public final class DuelCommand implements CommandExecutor, TabCompleter {
                 options.add("accept");
                 options.add("cancel");
                 options.add("preview");
+                options.add("stats");
             }
             if (sender.hasPermission(PERMISSION_ADMIN)) {
                 options.add("admin");
@@ -93,6 +97,20 @@ public final class DuelCommand implements CommandExecutor, TabCompleter {
         }
         if (sub.equals("preview") && args.length == 2) {
             return filter(duelManager.previewTargetNames(player), args[1]);
+        }
+        if (sub.equals("stats") && args.length == 2) {
+            List<String> names = new ArrayList<>();
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                names.add(online.getName());
+            }
+            if (duelManager.statsService() != null) {
+                for (String known : duelManager.statsService().knownNames()) {
+                    if (!names.contains(known)) {
+                        names.add(known);
+                    }
+                }
+            }
+            return filter(names, args[1]);
         }
         return List.of();
     }
@@ -176,6 +194,83 @@ public final class DuelCommand implements CommandExecutor, TabCompleter {
             return;
         }
         guiManager.openPreview(player, target);
+    }
+
+    // ------------------------------------------------------------------ duel stats
+
+    /** Shows the ELO, rank, duel record and tier progress of the sender or a named player. */
+    private void handleStats(CommandSender sender, String[] args) {
+        if (!hasDuelAccess(sender)) {
+            config.send(sender, "no-permission");
+            return;
+        }
+        if (args.length > 2) {
+            config.sendLines(sender, "duels.help");
+            return;
+        }
+        DuelStatsService stats = duelManager.statsService();
+        UUID targetId;
+        String displayName;
+        if (args.length == 2) {
+            String input = args[1];
+            targetId = stats == null ? null : stats.findUuid(input);
+            if (targetId == null) {
+                Player online = findOnlinePlayer(input);
+                if (online != null) {
+                    targetId = online.getUniqueId();
+                }
+            }
+            if (targetId == null) {
+                config.send(sender, "duels.stats.player-not-found", Placeholder.unparsed("player", input));
+                return;
+            }
+            Player online = Bukkit.getPlayer(targetId);
+            displayName = online != null ? online.getName() : (stats == null ? input : stats.nameOf(targetId));
+            if (displayName == null || displayName.isEmpty()) {
+                displayName = input;
+            }
+        } else {
+            if (!(sender instanceof Player player)) {
+                config.send(sender, "player-only");
+                return;
+            }
+            targetId = player.getUniqueId();
+            displayName = player.getName();
+        }
+        if (stats == null || targetId == null) {
+            config.send(sender, "duels.stats.player-not-found", Placeholder.unparsed("player", displayName));
+            return;
+        }
+        DuelStatsService.DuelSnapshot snapshot = stats.snapshot(targetId, displayName);
+        if (snapshot.name() != null && !snapshot.name().isEmpty()) {
+            displayName = snapshot.name();
+        }
+        config.sendRaw(sender, "duels.stats.header", Placeholder.unparsed("player", displayName));
+        Component currentRank = Text.parse(snapshot.tier().display());
+        Component nextRank = snapshot.nextTier() != null
+                ? Text.parse(snapshot.nextTier().display())
+                : config.component("duels.results-screen.max-rank");
+        List<TagResolver> resolvers = new ArrayList<>();
+        resolvers.add(Placeholder.unparsed("player", displayName));
+        resolvers.add(Placeholder.unparsed("rank_icon", snapshot.tier().icon() == null ? "" : snapshot.tier().icon()));
+        resolvers.add(Placeholder.component("rank", currentRank));
+        resolvers.add(Placeholder.unparsed("rank_id", snapshot.tier().id()));
+        resolvers.add(Placeholder.unparsed("elo", stats.formattedElo(snapshot.elo())));
+        resolvers.add(Placeholder.unparsed("elo_raw", Integer.toString(snapshot.elo())));
+        resolvers.add(Placeholder.unparsed("wins", Integer.toString(snapshot.wins())));
+        resolvers.add(Placeholder.unparsed("losses", Integer.toString(snapshot.losses())));
+        resolvers.add(Placeholder.unparsed("streak", Integer.toString(snapshot.streak())));
+        resolvers.add(Placeholder.unparsed("best_streak", Integer.toString(snapshot.bestStreak())));
+        resolvers.add(Placeholder.component("current_rank", currentRank));
+        resolvers.add(Placeholder.component("left_rank", currentRank));
+        resolvers.add(Placeholder.component("next_rank", nextRank));
+        resolvers.add(Placeholder.component("right_rank", nextRank));
+        resolvers.add(Placeholder.component("bar", DuelProgressBar.build(config, snapshot.progress(), false)));
+        resolvers.add(Placeholder.unparsed("percent", Integer.toString(snapshot.percent())));
+        TagResolver[] all = resolvers.toArray(TagResolver[]::new);
+        config.sendRaw(sender, "duels.stats.rank", all);
+        config.sendRaw(sender, "duels.stats.record", all);
+        config.sendRaw(sender, "duels.stats.progress", all);
     }
 
     // ------------------------------------------------------------------ admin arena commands

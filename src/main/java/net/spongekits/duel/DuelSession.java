@@ -1,9 +1,13 @@
 package net.spongekits.duel;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.entity.Entity;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -43,6 +47,12 @@ public final class DuelSession {
     private BukkitTask task;
     private boolean active = true;
     private boolean finishing;
+    /** Display entities spawned for the 3D results screen of this session. */
+    private final List<UUID> resultEntityIds = new ArrayList<>();
+    private DuelResultsScreen resultsScreen;
+    private boolean restoreDone;
+    private boolean resultsDone;
+    private DuelStatsService.EloChange eloChange;
 
     public DuelSession(UUID player1, String name1, UUID player2, String name2,
                        DuelSettings settings, String token, DuelArena arena,
@@ -259,5 +269,67 @@ public final class DuelSession {
         initial2 = null;
         roundStart1 = null;
         roundStart2 = null;
+    }
+
+    // ------------------------------------------------------------------ results screen and ELO
+
+    /** Registers one results-screen display entity in this session's entity tracker. */
+    public void trackResultEntity(Entity entity) {
+        if (entity != null) {
+            resultEntityIds.add(entity.getUniqueId());
+        }
+    }
+
+    /** UUIDs of every results-screen display entity spawned for this session. */
+    public List<UUID> resultEntityIds() {
+        return new ArrayList<>(resultEntityIds);
+    }
+
+    /** Removes every tracked results-screen display entity that still exists. */
+    public void removeResultEntities() {
+        if (resultEntityIds.isEmpty()) {
+            return;
+        }
+        for (UUID id : new ArrayList<>(resultEntityIds)) {
+            Entity entity = Bukkit.getEntity(id);
+            if (entity != null && entity.isValid()) {
+                entity.remove();
+            }
+        }
+        resultEntityIds.clear();
+    }
+
+    public DuelResultsScreen resultsScreen() {
+        return resultsScreen;
+    }
+
+    public void setResultsScreen(DuelResultsScreen resultsScreen) {
+        this.resultsScreen = resultsScreen;
+    }
+
+    /** True once the arena blocks were restored and the leftover entities were removed. */
+    public boolean isRestoreDone() {
+        return restoreDone;
+    }
+
+    public void setRestoreDone(boolean restoreDone) {
+        this.restoreDone = restoreDone;
+    }
+
+    /** True once the results screen duration ended (or the screen is turned off). */
+    public boolean isResultsDone() {
+        return resultsDone;
+    }
+
+    public void setResultsDone(boolean resultsDone) {
+        this.resultsDone = resultsDone;
+    }
+
+    public DuelStatsService.EloChange eloChange() {
+        return eloChange;
+    }
+
+    public void setEloChange(DuelStatsService.EloChange eloChange) {
+        this.eloChange = eloChange;
     }
 }

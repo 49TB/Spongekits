@@ -3,6 +3,7 @@ package net.spongekits.hook;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import net.spongekits.SpongeKitsPlugin;
 import net.spongekits.config.PluginConfig;
+import net.spongekits.duel.DuelStatsService;
 import net.spongekits.economy.EconomyManager;
 import net.spongekits.mine.Mine;
 import net.spongekits.mine.MineManager;
@@ -36,6 +37,10 @@ import java.util.UUID;
  *   <li>{@code %sponge_rank_<baltop|kills|deaths|playtime>%}</li>
  *   <li>{@code %sponge_top_<stat>_<rank>_<name|value|raw>%} for ranks 1 to 100</li>
  *   <li>{@code %sponge_mine_<name>_<time|seconds|interval|percent>%} for configured mines</li>
+ *   <li>{@code %sponge_duel_elo%}, {@code %sponge_duel_elo_formatted%}, {@code %sponge_duel_rank%},
+ *       {@code %sponge_duel_rank_plain%}, {@code %sponge_duel_rank_id%}, {@code %sponge_duel_wins%},
+ *       {@code %sponge_duel_losses%}, {@code %sponge_duel_streak%}, {@code %sponge_duel_best_streak%}
+ *       and {@code %sponge_duel_percent%} for the duel ELO, rank tier and duel record</li>
  * </ul>
  */
 public final class PlaceholderApiHook implements PlaceholderHook {
@@ -51,13 +56,16 @@ public final class PlaceholderApiHook implements PlaceholderHook {
     private final EconomyManager economy;
     private final PluginConfig config;
     private final MineManager mines;
+    private final DuelStatsService duelStats;
     private final SpongeExpansion expansion;
 
-    public PlaceholderApiHook(SpongeKitsPlugin plugin, EconomyManager economy, PluginConfig config, MineManager mines) {
+    public PlaceholderApiHook(SpongeKitsPlugin plugin, EconomyManager economy, PluginConfig config, MineManager mines,
+                              DuelStatsService duelStats) {
         this.plugin = plugin;
         this.economy = economy;
         this.config = config;
         this.mines = mines;
+        this.duelStats = duelStats;
         this.expansion = new SpongeExpansion();
     }
 
@@ -135,7 +143,44 @@ public final class PlaceholderApiHook implements PlaceholderHook {
         if (key.startsWith("mine_")) {
             return resolveMine(key.substring("mine_".length()));
         }
+        if (key.startsWith("duel_")) {
+            return resolveDuel(uuid, key.substring("duel_".length()));
+        }
         return null;
+    }
+
+    /**
+     * Resolves the duel placeholders: {@code elo}, {@code elo_formatted}, {@code rank},
+     * {@code rank_plain}, {@code rank_id}, {@code wins}, {@code losses}, {@code streak},
+     * {@code best_streak} and {@code percent} (progress toward the next tier, 0-100).
+     */
+    private String resolveDuel(UUID uuid, String field) {
+        if (duelStats == null) {
+            return null;
+        }
+        switch (field) {
+            case "elo", "elo_formatted", "rank", "rank_plain", "rank_id", "wins", "losses",
+                    "streak", "best_streak", "percent" -> {
+                // Known field: resolve below.
+            }
+            default -> {
+                return null;
+            }
+        }
+        DuelStatsService.DuelSnapshot snapshot = duelStats.snapshot(uuid, "");
+        return switch (field) {
+            case "elo" -> Integer.toString(snapshot.elo());
+            case "elo_formatted" -> duelStats.formattedElo(snapshot.elo());
+            case "rank" -> snapshot.tier().display();
+            case "rank_plain" -> duelStats.plainRank(snapshot.elo());
+            case "rank_id" -> snapshot.tier().id();
+            case "wins" -> Integer.toString(snapshot.wins());
+            case "losses" -> Integer.toString(snapshot.losses());
+            case "streak" -> Integer.toString(snapshot.streak());
+            case "best_streak" -> Integer.toString(snapshot.bestStreak());
+            case "percent" -> Integer.toString(snapshot.percent());
+            default -> null;
+        };
     }
 
     /**

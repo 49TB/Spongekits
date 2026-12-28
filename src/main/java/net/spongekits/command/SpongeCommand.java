@@ -479,6 +479,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             return;
         }
         boolean configLoaded = config.reload();
+        economy.setDefaultElo(config.duelStartingElo());
         boolean shopLoaded = shopConfig.reload();
         boolean hologramsLoaded = hologramManager.reloadAll();
         boolean minesLoaded = mines.reloadAll();

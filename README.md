@@ -11,10 +11,12 @@ system (`/sponge mine ...`) lets admins select cuboidal mines with a wand, fill 
 block compositions, require a permission for each mine (`sponge.mine.<name>`) and reset them on a
 flexible timer without TPS drops. A complete **Duel System** (`/duel ...`) adds configurable
 duel menus, Paper dialog match-length sliders, clickable requests with inventory previews, a
-preparation lock, multi-arena snapshot restoration, round-based fights and Keep Inventory / ReKit
-inventory rules. Every player-facing text is editable in `config.yml`. When PlaceholderAPI is
-installed, SpongeKits also provides `%sponge_...%` placeholders for player stats, ranks, the top
-100 and mine countdowns.
+configurable preparation phase with an on-screen countdown and own-inventory sorting, multi-arena
+snapshot restoration with full non-player entity cleanup, round-based fights with Totem of Undying
+support, persistent ELO and ranked tiers, a personal 3D post-match results screen, `/duel stats`
+and Keep Inventory / ReKit inventory rules. Every player-facing text is editable in `config.yml`.
+When PlaceholderAPI is installed, SpongeKits also provides `%sponge_...%` placeholders for player
+stats, ranks, the top 100, mine countdowns and duel ELO, rank and duel record.
 
 ## Features
 
@@ -55,13 +57,20 @@ installed, SpongeKits also provides `%sponge_...%` placeholders for player stats
   the reset broadcast toggle, radius and reset messages with `/sponge mine broadcast` or in
   `mines.yml`; the overrides are kept across restarts and `/sponge reload`.
 - **Duel System** (`/duel ...`): a 27-slot duel menu with a Settings paper, the target's player
-  head (rank and ELO from the `DuelRankProvider` / `DuelRatingProvider` extension points, plus
-  ping), a First to N clock that opens Paper 1.21.11's native dialog with a 1-15 number-range
-  slider, and CANCEL/CONFIRM glass buttons. Players send clickable duel requests (with
-  `[View Their Inventory]` and `[ACCEPT]`), preview each other's 45-slot read-only inventory, get
-  a 30-second preparation lock, fight best-of-`2N-1` rounds in a named arena, and are restored to
-  their saved original locations at the end. Keep Inventory, Building and ReKit are enforced for
-  every round and at match end. All duel texts live in the `duels.*` section of `config.yml`.
+  head (live rank and ELO from the `DuelRankProvider` / `DuelRatingProvider` providers backed by
+  persistent duel stats, plus ping), a First to N clock that opens Paper 1.21.11's native dialog
+  with a 1-15 number-range slider, and CANCEL/CONFIRM glass buttons. Players send clickable duel
+  requests (with `[View Their Inventory]` and `[ACCEPT]`), preview each other's 45-slot read-only
+  inventory, see a live on-screen 10-second preparation countdown while they can sort their own
+  inventory, fight best-of-`2N-1` rounds in a named arena (Totems of Undying pop naturally), and
+  are restored to their saved original locations at the end. Between rounds and at match end
+  every non-player entity inside the arena plus a 2-block margin is removed and container
+  inventories are cleared before blocks are restored. Completed matches update a persistent ELO
+  rating (standard formula with configurable K-factor and floor), duel wins, losses and win
+  streaks, show each player a personal 3D results screen with rank, ELO change and an animated
+  progress bar toward the next tier, and can be checked with `/duel stats [player]`. Keep
+  Inventory, Building and ReKit are enforced for every round and at match end. All duel texts
+  live in the `duels.*` section of `config.yml`.
 - **Permissions for LuckPerms**: every permission is declared in `plugin.yml` (`sponge.admin`,
   `sponge.use`, `sponge.bank`, `sponge.bal`, `sponge.pay`, `sponge.baltop`, `sponge.shop`,
   `sponge.ranks`, `sponge.duel` and `sponge.mine.*`), and every mine's permission node (default
@@ -90,13 +99,13 @@ installed, SpongeKits also provides `%sponge_...%` placeholders for player stats
 duel arenas in `arenas.yml`; restarts and chunk reloads never duplicate or lose them.
 - **PlaceholderAPI (optional)**: when PlaceholderAPI is installed, SpongeKits registers the `sponge`
   expansion for online and offline players. It provides balance, kills, deaths, KDR, playtime,
-  leaderboard ranks and the top 100 of every stat. The plugin starts and runs normally without
-  PlaceholderAPI.
+  leaderboard ranks, the top 100 of every stat and duel ELO, rank, wins, losses, streak and tier
+  progress (`%sponge_duel_...%`). The plugin starts and runs normally without PlaceholderAPI.
 
 ## Download
 
-- **Direct jar (recommended):** open the [v2.0.0 release](https://github.com/49TB/Spongekits/releases/tag/v2.0.0)
-  and download `SpongeKits-2.0.0.jar`. The release asset is the plain jar file, not a zip archive.
+- **Direct jar (recommended):** open the [v2.1.0 release](https://github.com/49TB/Spongekits/releases/tag/v2.1.0)
+  and download `SpongeKits-2.1.0.jar`. The release asset is the plain jar file, not a zip archive.
 - **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
   the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
   tools flag that zip. If that happens, use the release asset instead.
@@ -143,6 +152,7 @@ duel arenas in `arenas.yml`; restarts and chunk reloads never duplicate or lose 
 | `/duel accept <challenger> [token]` | Accepts a pending duel request (the clickable `[ACCEPT]` button includes the private token). | `sponge.duel` |
 | `/duel cancel [token]` | Cancels your active duel preparation (also a clickable button). | `sponge.duel` |
 | `/duel preview <player> [token]` | Opens the read-only 45-slot inventory preview of an active request partner or duel opponent. | `sponge.duel` |
+| `/duel stats [player]` | Shows your own or another known player's rank, ELO, tier progress, wins, losses, win streak and best streak. | `sponge.duel` |
 | `/duel admin setpos1 [arena]` | Sets arena region position 1 at your target block (or your position); default arena `default`. | `sponge.admin` |
 | `/duel admin setpos2 [arena]` | Sets arena region position 2 at your target block (or your position). | `sponge.admin` |
 | `/duel admin setspawn1 [arena]` | Sets arena spawn 1 at your position, including yaw and pitch. | `sponge.admin` |
@@ -182,7 +192,7 @@ individual mine nodes such as `sponge.mine.coalmine` appear in the same places.
 | `sponge.baltop` | Everyone (`true`) | Access to `/sponge baltop` and `/sponge leaderboard`. |
 | `sponge.shop` | Everyone (`true`) | Access to `/sponge shop`. |
 | `sponge.ranks` | Everyone (`true`) | Access to `/sponge ranks`. |
-| `sponge.duel` | Everyone (`true`) | Access to `/duel <player>`, `/duel accept`, `/duel cancel` and `/duel preview`. Admin arena setup uses `sponge.admin`. |
+| `sponge.duel` | Everyone (`true`) | Access to `/duel <player>`, `/duel accept`, `/duel cancel`, `/duel preview` and `/duel stats`. Admin arena setup uses `sponge.admin`. |
 | `sponge.mine.*` | Operators (`op`) | Access to mine in all Sponge mines. |
 | `sponge.mine.<name>` | Not set (`false`) | Break blocks inside mine `<name>` (for example `sponge.mine.default` or `sponge.mine.vip`). Registered at runtime for every loaded mine. |
 
@@ -423,6 +433,28 @@ does not bundle PlaceholderAPI.
 `%sponge_kdr%` never divides by zero: with `0` deaths every kill counts as one point, so `5` kills
 and `0` deaths give `5.00`, and `0` kills with `0` deaths give `0.00`. `kills`, `deaths` and
 playtime include live values while the player is online.
+
+### Duel placeholders
+
+Duel placeholders work for online and offline players. A player without stored duel data gets
+the configured starting ELO (`1000` by default), the tier for that ELO and zero wins, losses and
+streaks.
+
+| Placeholder | Example | Description |
+| --- | --- | --- |
+| `%sponge_duel_elo%` | `1031` | Raw ELO number. |
+| `%sponge_duel_elo_formatted%` | `1,031` | ELO with thousands separators. |
+| `%sponge_duel_rank%` | `<gray>Silver` | Rank tier display text with its configured MiniMessage formatting (for chat/scoreboard parsers that read MiniMessage). |
+| `%sponge_duel_rank_plain%` | `Silver` | Rank tier name without formatting. |
+| `%sponge_duel_rank_id%` | `silver` | Rank tier config id. |
+| `%sponge_duel_wins%` | `12` | Duel wins. |
+| `%sponge_duel_losses%` | `7` | Duel losses. |
+| `%sponge_duel_streak%` | `3` | Current win streak. |
+| `%sponge_duel_best_streak%` | `9` | Best win streak. |
+| `%sponge_duel_percent%` | `16` | Progress from the current tier minimum toward the next tier minimum (`0` to `100`). |
+
+Unknown duel placeholder names are left unchanged by PlaceholderAPI, like every other unknown
+`%sponge_...%` placeholder.
 
 ### Rank placeholders
 
@@ -791,9 +823,9 @@ Run `/duel <player>` to open the 27-slot duel configuration menu for an online p
   slots 11, 13 and 15 and `CANCEL` (red glass, slot 20, discard changes) and `CONFIRM` (lime glass,
   slot 24, apply changes). Both return to the duel menu.
 - **Slot 13 (`PLAYER_HEAD`):** the target's skin with `Rank: [<rank>]`, `ELO: [<elo>]` and
-  `Ping: <ping>ms`. Rank and ELO come from the `DuelRankProvider` and `DuelRatingProvider`
-  interfaces; the defaults return `Unranked` and `1000`. A future rating or rank system can
-  replace the provider passed to `DuelManager` without changing the GUI.
+  `Ping: <ping>ms`. Rank and ELO come from the configured ranked tiers and the target's
+  persistent duel stats through the `DuelRankProvider` and `DuelRatingProvider` interfaces, so
+  they always show the real live values.
 - **Slot 15 (`CLOCK`):** shows `First to <N>` and `Best of <2N - 1>`. Clicking it opens Paper
   1.21.11's native `Dialog` with a number-range slider from `1` to `15` (step `1`, default the
   current `N`) and `CONFIRM` / `CANCEL` buttons. `CONFIRM` saves the selected value and reopens the
@@ -813,6 +845,9 @@ text are in the `duels` section of `config.yml`.
   commands carry a private random token (`/duel preview <challenger> <token>` and
   `/duel accept <challenger> <token>`). Accepting is only possible for the request target and an
   optional typed token must match the request token.
+- Request, preparation and round messages include the other player's live rank and ELO through
+  the `{rank}`, `{rank_icon}`, `{elo}` and `{elo_raw}` placeholders (for example
+  `{rank_icon} {rank} ({elo} ELO)`).
 - The preview is a read-only 45-slot menu. Bottom row (slots 36-44): helmet, chestplate, leggings,
   boots and offhand. Second row from the bottom (slots 27-35): hotbar 0-8. Upper rows (slots 0-26):
   main storage 9-35. Every click and drag is cancelled.
@@ -821,20 +856,28 @@ text are in the `duels` section of `config.yml`.
 
 ### Preparation lock, countdown and combat
 
-- After acceptance both players get a 30-second **FINAL PREPARATION** message with clickable
-  `[View Their Inventory]` and `[CANCEL]` buttons. During preparation the inventory is locked
-  server-side (clicks, drags, drops, swaps, pickups, eating, container opening and block
-  interactions are cancelled) and `/shop`, `/ec`, `/enderchest`, `/vault`, `/pv`, `/sponge shop`,
-  `/sponge bank` and their aliases are blocked. The list is configurable in
+- After acceptance both players get a **FINAL PREPARATION** message with clickable
+  `[View Their Inventory]` and `[CANCEL]` buttons. Preparation lasts
+  `duels.settings.preparation-seconds` seconds (default `10`; an existing v2.0.0 config that
+  still stores the old default `30` is updated to `10` once on upgrade) and an action bar counts
+  down every second (`duels.messages.preparation-actionbar`).
+- During preparation players may click, drag, hotbar-swap and sort items inside their own player
+  inventory (hotbar, main storage and 2x2 crafting grid). Dropping items, pickups, eating,
+  opening external containers (chests, crafting tables, anvils, shulkers, ...), clicking outside
+  the inventory window and `/shop`, `/ec`, `/enderchest`, `/vault`, `/pv`, `/sponge shop`,
+  `/sponge bank` and their aliases stay blocked. The command list is configurable in
   `duels.settings.blocked-commands`.
 - When preparation ends the arena cuboid is snapshotted, both inventories are saved as cloned
   `initialSnapshot` and `roundStartSnapshot` arrays, and player 1 is teleported to `spawn1` and
   player 2 to `spawn2`.
 - A 5-second title countdown (`5`, `4`, `3`, `2`, `1`, then `FIGHT!`) locks each player's position
   to their spawn while keeping head rotation, eating, drinking and charging bows or crossbows.
-- During combat, lethal damage is intercepted with `EntityDamageEvent` before the player dies;
-  `PlayerDeathEvent` is a fallback that clears drops, keeps the inventory and hides the death
-  message. The loser keeps their items until the round logic decides what happens next.
+- During combat, lethal damage is intercepted at `EventPriority.HIGHEST` (`ignoreCancelled =
+  true`). When the dying player holds a `TOTEM_OF_UNDYING` in the main hand or off hand and the
+  damage is not void, `/kill` or suicide, the event is left untouched so vanilla Paper pops the
+  totem (sound, animation, Regeneration, Absorption and Fire Resistance) and the round continues.
+  Only a lethal hit without a held totem ends the round; `PlayerDeathEvent` remains a fallback
+  that clears drops, keeps the inventory and hides the death message.
 - `Building: OFF` blocks block placing, breaking, buckets, block interactions and arena block
   explosions for both players; `Building: ON` allows building strictly inside the arena region
   during the fight. Participants can never build outside the arena.
@@ -845,12 +888,21 @@ text are in the `duels` section of `config.yml`.
 
 - When a round ends, health, food, fire, air and potion effects are reset, both players become
   temporarily invulnerable for the 3-second pause, and the round result and score are shown.
-- **Arena restoration** happens between rounds and at match end. Every block where the current
-  `BlockData` differs from the snapshot is set back with `applyPhysics = false` (in batches of
-  `duels.settings.restore-blocks-per-tick` blocks per tick). Containers, signs and other block
-  entities are restored from detached `BlockState` copies, so chest contents and sign text come
-  back too. Dropped items, arrows, spectral arrows, tridents, experience orbs, end crystals,
-  primed TNT, thrown potions and area effect clouds inside the cuboid are removed.
+- **Arena restoration** happens between rounds and at match end. During the restore, every
+  non-player `Entity` inside the arena cuboid plus a 2-block margin is removed: all
+  minecart variants (including chest and hopper minecarts, whose inventories are cleared first),
+  boats and chest boats, armor stands, display entities, dropped items, arrows, spectral arrows,
+  tridents, end crystals, primed TNT, thrown potions, area effect clouds, experience orbs,
+  falling blocks and any other non-player entity. The scan runs in several passes so item drops
+  created by removing a container entity are removed too. Results-screen displays tagged
+  `spongekits_duel_results` are kept until their own timer removes them.
+- Every block where the current `BlockData` differs from the snapshot is set back with
+  `applyPhysics = false` (in batches of `duels.settings.restore-blocks-per-tick` blocks per
+  tick). Before a container block (chest, trapped chest, barrel, hopper, dropper, dispenser,
+  furnace, blast furnace, smoker, brewing stand, crafter, chiseled bookshelf or any shulker box)
+  is restored, its inventory is cleared, so items stored in a newly placed container can never
+  drop onto the floor and duplicate. Containers, signs and other block entities are restored
+  from detached `BlockState` copies, so chest contents and sign text come back too.
 - The inventory rules at the end of each round and match:
 
 | Keep Inventory | ReKit | Between rounds | Winner at match end | Loser at match end |
@@ -860,9 +912,12 @@ text are in the `duels` section of `config.yml`.
 | OFF | ON | Both restored to `initialSnapshot` | Restored to `initialSnapshot` | Inventory cleared; `initialSnapshot` items dropped at the arena death location (or spawn if disconnected) |
 | OFF | OFF | Keeps remaining items and durability | Keeps final inventory | Inventory cleared; remaining items dropped at the arena death location (or spawn if disconnected) |
 
-- The last round shows green `YOU WON` and red `YOU LOST` titles, followed by a 3-second victory
-  delay, the final arena reset, the inventory rules above and teleporting both players back to the
-  locations saved when the request was accepted.
+- The last round applies ELO and duel stats exactly once, shows green `YOU WON` and red
+  `YOU LOST` titles and a personal 3D results screen, followed by the 3-second victory delay,
+  the final arena reset, the results-screen duration (default 5 seconds) and the inventory rules
+  above. Every results-screen display is removed before both players are teleported back to the
+  locations saved when the request was accepted. A forfeit applies ELO and stats too, but skips
+  the results screen and teleports home immediately.
 - **Disconnects:** leaving during preparation cancels the session safely and unlocks the other
   player; leaving during the countdown, fight or round pause forfeits the match to the remaining
   player (arena restored, Keep Inventory drop applied, winner returned home); leaving during the
@@ -872,6 +927,61 @@ text are in the `duels` section of `config.yml`.
 - **Multi-arena:** every arena name is a separate slot (`default` is preferred, then alphabetical
   order). A running duel locks its arena until the match ends or is cancelled, so a second duel
   automatically uses the next free valid arena.
+
+### ELO, ranked tiers and `/duel stats`
+
+Every completed duel (a finished match or a forfeit; never a cancelled preparation) updates both
+players' persistent competitive stats, stored per UUID in `balances.yml`: `elo` (default
+`duels.elo.starting-elo`, `1000`), `duel-wins`, `duel-losses`, `duel-win-streak` and
+`duel-best-win-streak`. The rating uses the standard Elo formula from `duels.elo`:
+
+- `expectedWinner = 1 / (1 + 10^((loserElo - winnerElo) / 400))`
+- `eloGain = max(1, round(k-factor * (1 - expectedWinner)))` (`k-factor` default `32`)
+- `eloLoss = min(loserElo - min-elo, eloGain)` (`min-elo` default `0`, so a loss never drops a
+  player below the floor and a player at the floor loses `0` ELO)
+- `require-keep-inventory: false` (default) awards and deducts ELO for every completed duel; set
+  it to `true` to change ELO and the duel record only when Keep Inventory is ON.
+
+Ranked tiers live in `duels.ranks.tiers.<id>` and are sorted by `min-elo` when loaded. Each tier
+has `min-elo`, a MiniMessage `display` name and an `icon` shown in front of the rank. The bundled
+tiers are Bronze (`0`), Silver (`1000`), Gold (`1200`), Platinum (`1400`), Diamond (`1600`),
+Master (`1900`) and Sponge Champion (`2200`). A player's rank is the tier with the highest
+`min-elo` that is not above their ELO; crossing into another tier is detected as a promotion or
+demotion. Add, remove or rename tiers freely in `config.yml`.
+
+`/duel stats [player]` (also available to the console as `/duel stats <player>`) shows the
+player's rank icon and name, ELO, wins, losses, current win streak, best win streak and a
+progress bar toward the next tier, all built from `duels.stats` in `config.yml`. Without a name
+it shows your own stats; names are looked up in the stored player data so offline players who
+joined before work too.
+
+### 3D results screen
+
+When a match ends, each player gets their own 3D results card spawned at eye height `3.0` blocks
+ahead of their facing direction:
+
+- **Displays:** every viewer gets separate, non-persistent `TextDisplay` entities with
+  `Billboard.FIXED` and rotation updated to face that viewer. They are hidden from everyone by
+  default (`setVisibleByDefault(false)`) and shown only to their viewer with `Player#showEntity`,
+  so the two cards never overlap and other players never see them. All displays carry the
+  scoreboard tag `spongekits_duel_results` and are registered in the session's entity tracker.
+- **Backdrop card:** one line of spaces scaled into a dark semi-transparent panel
+  (`duels.results-screen.backdrop.argb`, default `210,15,17,23` = `Color.fromARGB(210, 15, 17,
+  23)`).
+- **Content rows:** `MATCH RESULTS` title, green `VICTORY` or red `DEFEAT`, rank icon, rank name
+  and current ELO (`1,016 ELO`), the ELO change in green (`+16 ELO`) or red (`-16 ELO`), an
+  optional `RANK UP!` / `RANK DOWN` line, the progress bar between the current and next rank
+  labels, and a footer with the final score, wins, losses and streak.
+- **Animated progress bar:** a Unicode bar (`█`, `▌`, `░` segments, default length `10`) that
+  animates smoothly with an ease-out curve over `animation-ticks` ticks (default `30` = 1.5
+  seconds) from the old ELO percentage toward the new ELO percentage. A promotion uses the
+  `highlight-style` gradient for the bar.
+- **Lifecycle:** the screen stays visible for `duration-seconds` (default `5`; `0` turns it off),
+  then all displays are removed cleanly and the match finishes (teleporting both players home
+  once the arena restore and the screen timer are both done). Displays are also removed on
+  forfeit, cancellation, disconnect, match cleanup and plugin disable; leftover tagged displays
+  from a crash are deleted on startup. Every text, color, size, distance and row offset scale is
+  configurable in `duels.results-screen`.
 
 ### Arena setup
 
@@ -966,13 +1076,18 @@ The file contains:
   `help-broadcast`; `usage-text.mine-*` and `help.mine` for subcommand usage errors and the main
   `/sponge` help page). Every player-facing text is in `config.yml`; `/sponge reload` re-reads it
   live. Per-mine overrides live in `mines.yml`.
-- **Duel System:** `duels` (`settings` timings, `restore-blocks-per-tick`, slider bounds,
-  `blocked-commands` and default rules; `values.true`/`false`; `titles` fade/stay times; `dialog`
-  title, body, slider label/format/width and confirm/cancel buttons and hovers; `gui.main`,
-  `gui.settings` and `gui.preview` titles, filler items, item materials, names and lore lines;
-  `buttons.view`/`accept`/`cancel` labels and hovers; `messages` for requests, preparation,
-  countdown, fight, round and match titles/messages and errors; `help`; and `admin` help lines,
-  set/info/reload messages, coordinate formats, status texts and validation reasons).
+- **Duel System:** `duels` (`settings` timings such as `preparation-seconds`, `restore-blocks-per-tick`,
+  slider bounds, `blocked-commands` and default rules; `values.true`/`false`; `titles` fade/stay
+  times; `elo` starting ELO, K-factor, minimum ELO and `require-keep-inventory`; `ranks.tiers`
+  with `min-elo`, `display` and `icon` per tier; `stats` lines for `/duel stats`;
+  `results-screen` duration, distance, animation ticks, scale, backdrop ARGB/spaces/scale,
+  progress bar characters/styles, text scales and every row text; `dialog` title, body, slider
+  label/format/width and confirm/cancel buttons and hovers; `gui.main`, `gui.settings` and
+  `gui.preview` titles, filler items, item materials, names and lore lines;
+  `buttons.view`/`accept`/`cancel` labels and hovers; `messages` for preparation action bar,
+  requests, preparation, countdown, fight, round and match titles/messages and errors; `help`;
+  and `admin` help lines, set/info/reload messages, coordinate formats, status texts and
+  validation reasons).
 - **Invalid amount reasons:** `invalid-amount-reasons` fills the `{reason}` placeholder of the
   `invalid-amount` message (`missing`, `empty`, `unknown_suffix`, `invalid_number`, `negative`,
   `too_large`, `too_small`, `out_of_range`, `invalid`).
@@ -1012,10 +1127,10 @@ message and the previous settings stay active; the error is written to the serve
 
 ## Storage
 
-Balances and stats are stored in `plugins/SpongeKits/balances.yml`:
+Balances, stats and duel ratings are stored in `plugins/SpongeKits/balances.yml`:
 
 ```yaml
-version: 2
+version: 3
 players:
   <uuid>:
     name: Steve
@@ -1023,12 +1138,20 @@ players:
     kills: 7
     deaths: 3
     playtime-seconds: 3600
+    elo: 1031
+    duel-wins: 2
+    duel-losses: 1
+    duel-win-streak: 1
+    duel-best-win-streak: 2
 ```
 
 - Balances are `long` values, default `0`, with a maximum of `1,000,000,000,000,000` coins. Kills,
-  deaths and playtime are `long` values, default `0`.
-- Files from older versions (`version: 1`, balance and name only) load cleanly: kills, deaths and
-  playtime start at `0`, and the next save writes the new fields as `version: 2`.
+  deaths and playtime are `long` values, default `0`. `elo` defaults to `duels.elo.starting-elo`
+  (`1000`), and `duel-wins`, `duel-losses`, `duel-win-streak` and `duel-best-win-streak` default
+  to `0`.
+- Files from older versions (`version: 1` or `version: 2`) load cleanly: missing fields use
+  their defaults (kills, deaths and playtime start at `0`; ELO starts at `starting-elo` and the
+  duel record at `0`), and the next save writes all fields as `version: 3`.
 - Player names are cached in the same file, which enables offline `/sponge bal <player>` lookups
   and tab completion; a joining player's name is recorded automatically.
 - Every change queues an asynchronous save on one background thread; changes made in quick
@@ -1167,7 +1290,7 @@ arenas:
 mvn -B -ntp clean package
 ```
 
-The plugin jar is written to `target/SpongeKits-2.0.0.jar`. Copy it into the server's `plugins/`
+The plugin jar is written to `target/SpongeKits-2.1.0.jar`. Copy it into the server's `plugins/`
 folder and restart the server. The build uses `-Xlint:all` and compiles without warnings.
 PlaceholderAPI `2.11.6` is a `provided` (compile-only) dependency, so it is not downloaded or
 bundled at runtime; install it on the server only if you want to use `%sponge_...%` placeholders.
@@ -1179,9 +1302,9 @@ Actions tab):
 
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
-3. Reads the version from `pom.xml` (`2.0.0`).
+3. Reads the version from `pom.xml` (`2.1.0`).
 4. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
-5. Publishes the jar on a versioned release tagged `v<version>` (for example **v2.0.0**,
-   `https://github.com/49TB/Spongekits/releases/tag/v2.0.0`) and marks it as the latest release,
+5. Publishes the jar on a versioned release tagged `v<version>` (for example **v2.1.0**,
+   `https://github.com/49TB/Spongekits/releases/tag/v2.1.0`) and marks it as the latest release,
    so the plugin can be downloaded as a plain `.jar` without the artifact zip. Older releases such
    as the previous `latest` build stay online unchanged.

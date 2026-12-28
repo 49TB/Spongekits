@@ -3,12 +3,15 @@ package net.spongekits.duel;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.Container;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.BlockVector;
@@ -26,24 +29,35 @@ import java.util.Set;
  * (containers, signs and other block entities) are also stored as detached
  * {@link BlockState} copies so their contents and text are restored too.
  *
- * <p>Restoring sets every changed block back with {@code applyPhysics = false}
- * and then removes duel leftovers inside the cuboid: dropped items, arrows,
- * spectral arrows, tridents, experience orbs, end crystals, primed TNT, thrown
- * potions and area effect clouds.</p>
+ * <p>Restoring sets every changed block back with {@code applyPhysics = false}.
+ * Container blocks are emptied before they are replaced, so stored items can
+ * never spill onto the arena floor. After the blocks are restored, every
+ * non-player entity inside the cuboid plus a two-block margin is removed:
+ * dropped items, arrows, tridents, minecarts, boats, projectiles, TNT, falling
+ * blocks, experience orbs, mobs and any other entity. Only the tagged results
+ * screen displays of this plugin stay until their own timer removes them.</p>
  */
 public final class ArenaSnapshot {
 
-    private static final Set<EntityType> REMOVABLE_ENTITIES = EnumSet.of(
-            EntityType.ITEM,
-            EntityType.ARROW,
-            EntityType.SPECTRAL_ARROW,
-            EntityType.TRIDENT,
-            EntityType.EXPERIENCE_ORB,
-            EntityType.END_CRYSTAL,
-            EntityType.TNT,
-            EntityType.SPLASH_POTION,
-            EntityType.LINGERING_POTION,
-            EntityType.AREA_EFFECT_CLOUD);
+    /** Extra blocks scanned around the arena region when leftover entities are removed. */
+    private static final int ENTITY_MARGIN = 2;
+
+    /** Block materials that hold an inventory which must be emptied before a block reset. */
+    private static final Set<Material> CONTAINER_MATERIALS = EnumSet.of(
+            Material.CHEST,
+            Material.TRAPPED_CHEST,
+            Material.BARREL,
+            Material.HOPPER,
+            Material.DROPPER,
+            Material.DISPENSER,
+            Material.FURNACE,
+            Material.BLAST_FURNACE,
+            Material.SMOKER,
+            Material.BREWING_STAND,
+            Material.CRAFTER,
+            Material.CHISELED_BOOKSHELF,
+            Material.DECORATED_POT,
+            Material.LECTERN);
 
     private final String worldName;
     private final int minX;
@@ -199,8 +213,12 @@ public final class ArenaSnapshot {
     }
 
     private void restoreBlock(World world, BlockVector position) {
-        BlockState savedState = tileStates.get(position);
         Block block = world.getBlockAt(position.getBlockX(), position.getBlockY(), position.getBlockZ());
+        // Empty containers before the block is replaced so stored items never drop onto the floor.
+        if (isContainerMaterial(block.getType())) {
+            clearInventory(block);
+        }
+        BlockState savedState = tileStates.get(position);
         if (savedState != null) {
             // Restores the block and its container, sign or other block entity data.
             if (!savedState.update(true, false) && !block.getBlockData().equals(savedState.getBlockData())) {
@@ -214,7 +232,23 @@ public final class ArenaSnapshot {
         }
     }
 
-    /** Removes the listed duel leftovers strictly inside the arena region. */
+    private static boolean isContainerMaterial(Material type) {
+        return CONTAINER_MATERIALS.contains(type) || type.name().endsWith("SHULKER_BOX");
+    }
+
+    /** Empties the inventory of a container block (chest, barrel, hopper, furnace, shulker box, ...). */
+    private static void clearInventory(Block block) {
+        BlockState state = block.getState();
+        if (state instanceof Container container) {
+            try {
+                container.getInventory().clear();
+            } catch (RuntimeException ignored) {
+                // An unreadable container has no items that could drop during the reset.
+            }
+        }
+    }
+
+    /** Removes the leftovers inside the arena region and its two-block margin. */
     public void removeLeftoverEntities() {
         World world = Bukkit.getWorld(worldName);
         if (world != null) {
@@ -222,11 +256,38 @@ public final class ArenaSnapshot {
         }
     }
 
+    /**
+     * Removes every non-player entity inside the arena cuboid plus a two-block margin.
+     * The tagged results-screen displays of this plugin are kept until their own timer
+     * removes them.
+     */
     private void removeLeftoverEntities(World world) {
-        BoundingBox box = new BoundingBox(minX, minY, minZ, maxX + 1.0, maxY + 1.0, maxZ + 1.0);
-        for (Entity entity : world.getNearbyEntities(box)) {
-            if (REMOVABLE_ENTITIES.contains(entity.getType())) {
+        BoundingBox box = new BoundingBox(minX - ENTITY_MARGIN, minY - ENTITY_MARGIN, minZ - ENTITY_MARGIN,
+                maxX + 1.0 + ENTITY_MARGIN, maxY + 1.0 + ENTITY_MARGIN, maxZ + 1.0 + ENTITY_MARGIN);
+        // Several passes: removing a minecart or chest boat can create item drops, and those
+        // new item entities must be removed too so nothing can be duplicated or left behind.
+        for (int pass = 0; pass < 3; pass++) {
+            boolean removedAny = false;
+            for (Entity entity : world.getNearbyEntities(box)) {
+                if (entity instanceof Player) {
+                    continue;
+                }
+                if (entity.getScoreboardTags().contains(DuelResultsScreen.ENTITY_TAG)) {
+                    continue;
+                }
+                // Empty minecarts, chest boats and other container entities before removal.
+                if (entity instanceof InventoryHolder holder) {
+                    try {
+                        holder.getInventory().clear();
+                    } catch (RuntimeException ignored) {
+                        // An unreadable inventory has no items that could drop.
+                    }
+                }
                 entity.remove();
+                removedAny = true;
+            }
+            if (!removedAny) {
+                break;
             }
         }
     }

@@ -3,6 +3,7 @@ package net.spongekits.config;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.spongekits.duel.RankTier;
 import net.spongekits.mine.Mine;
 import net.spongekits.mine.MineTime;
 import net.spongekits.stats.StatType;
@@ -27,6 +28,7 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -68,6 +70,7 @@ public final class PluginConfig {
     private volatile float leaderboardAnimationVolume = 0.35f;
     private volatile float leaderboardAnimationStartPitch = 0.8f;
     private volatile float leaderboardAnimationEndPitch = 1.6f;
+    private volatile List<RankTier> duelRankTiers = List.of(new RankTier("unranked", 0, "<gray>Unranked", "\u25CF"));
 
     public PluginConfig(Plugin plugin) {
         this.plugin = plugin;
@@ -116,12 +119,16 @@ public final class PluginConfig {
             return false;
         }
         boolean migrated = migrateLegacyMineConfig(loaded);
+        boolean prepUpdated = migratePreparationSeconds(loaded);
         int added = mergeMissingKeys(loaded, defaults);
-        if (added > 0 || migrated) {
+        if (added > 0 || migrated || prepUpdated) {
             try {
                 loaded.save(file);
                 if (migrated) {
                     plugin.getLogger().info("Moved the old 'mine' settings in config.yml to the new 'mines' section. Your values were kept.");
+                }
+                if (prepUpdated) {
+                    plugin.getLogger().info("Updated duels.settings.preparation-seconds from the old 30-second default to 10 in config.yml.");
                 }
                 if (added > 0) {
                     plugin.getLogger().info("Added " + added + " missing default key(s) from the bundled config.yml to config.yml.");
@@ -133,6 +140,24 @@ public final class PluginConfig {
         loaded.setDefaults(defaults);
         this.config = loaded;
         applySettings();
+        return true;
+    }
+
+    /**
+     * v2.0.0 shipped with {@code duels.settings.preparation-seconds: 30}. When a config from
+     * that version (it has no v2.1.0 ELO or rank tier section yet) still stores the old default
+     * {@code 30}, it is moved to the new default {@code 10} once. Later changes are kept.
+     *
+     * @return {@code true} when the value was changed
+     */
+    private boolean migratePreparationSeconds(YamlConfiguration loaded) {
+        if (loaded.contains("duels.elo.starting-elo") || loaded.contains("duels.ranks.tiers")) {
+            return false;
+        }
+        if (loaded.getInt("duels.settings.preparation-seconds", -1) != 30) {
+            return false;
+        }
+        loaded.set("duels.settings.preparation-seconds", 10);
         return true;
     }
 
@@ -295,6 +320,42 @@ public final class PluginConfig {
         leaderboardAnimationVolume = finiteFloat(config.getDouble("leaderboard-gui.animation.volume", 0.35), 0.35, 0.0, 1.0);
         leaderboardAnimationStartPitch = finiteFloat(config.getDouble("leaderboard-gui.animation.start-pitch", 0.8), 0.8, 0.5, 2.0);
         leaderboardAnimationEndPitch = finiteFloat(config.getDouble("leaderboard-gui.animation.end-pitch", 1.6), 1.6, 0.5, 2.0);
+        duelRankTiers = loadDuelRankTiers();
+    }
+
+    /**
+     * Reads the ranked tiers from {@code duels.ranks.tiers.<id>} (min-elo, display, icon) and
+     * sorts them by min-elo, lowest first. Missing or empty sections fall back to one gray
+     * Unranked tier so the duel system always has a valid tier list.
+     */
+    private List<RankTier> loadDuelRankTiers() {
+        List<RankTier> tiers = new ArrayList<>();
+        ConfigurationSection section = config.getConfigurationSection("duels.ranks.tiers");
+        if (section != null) {
+            for (String key : section.getKeys(false)) {
+                ConfigurationSection tier = section.getConfigurationSection(key);
+                if (tier == null) {
+                    plugin.getLogger().warning("config.yml key 'duels.ranks.tiers." + key + "' is not a section. It was ignored.");
+                    continue;
+                }
+                String id = key.trim().toLowerCase(Locale.ROOT);
+                if (id.isEmpty()) {
+                    continue;
+                }
+                int minElo = Math.max(0, tier.getInt("min-elo", 0));
+                String display = tier.getString("display", "");
+                if (display == null || display.isBlank()) {
+                    display = "<gray>" + Character.toUpperCase(id.charAt(0)) + id.substring(1);
+                }
+                String icon = tier.getString("icon", "\u25CF");
+                tiers.add(new RankTier(id, minElo, display, icon == null ? "" : icon));
+            }
+        }
+        if (tiers.isEmpty()) {
+            tiers.add(new RankTier("unranked", 0, "<gray>Unranked", "\u25CF"));
+        }
+        tiers.sort(Comparator.comparingInt(RankTier::minElo));
+        return List.copyOf(tiers);
     }
 
     /**
@@ -787,9 +848,9 @@ public final class PluginConfig {
 
     // ------------------------------------------------------------------ duels
 
-    /** Seconds of the preparation lock before the arena teleport, clamped to 1-600. */
+    /** Seconds of the preparation phase before the arena teleport, clamped to 1-600. */
     public int duelPreparationSeconds() {
-        return clamp(getInt("duels.settings.preparation-seconds", 30), 1, 600);
+        return clamp(getInt("duels.settings.preparation-seconds", 10), 1, 600);
     }
 
     /** Seconds of the title countdown before a round, clamped to 1-30. */
@@ -873,5 +934,96 @@ public final class PluginConfig {
     /** Configured TRUE/FALSE text for boolean settings in duel lore and messages. */
     public String duelBoolText(boolean value) {
         return string(value ? "duels.values.true" : "duels.values.false", value ? "TRUE" : "FALSE");
+    }
+
+    // ------------------------------------------------------------------ duel ELO, ranks and results screen
+
+    /** Sorted ranked tiers from {@code duels.ranks.tiers}. */
+    public List<RankTier> duelRankTiers() {
+        return duelRankTiers;
+    }
+
+    /** ELO of a player who has never played a duel, clamped to 0-10,000,000. */
+    public int duelStartingElo() {
+        return clamp(getInt("duels.elo.starting-elo", 1000), 0, 10_000_000);
+    }
+
+    /** K-factor of the Elo formula, clamped to 1-200. */
+    public int duelKFactor() {
+        return clamp(getInt("duels.elo.k-factor", 32), 1, 200);
+    }
+
+    /** Lowest ELO a lost duel can take a player to, clamped to 0-10,000,000. */
+    public int duelMinElo() {
+        return clamp(getInt("duels.elo.min-elo", 0), 0, 10_000_000);
+    }
+
+    /** When true, only duels with Keep Inventory ON change ELO and the duel record. */
+    public boolean duelEloRequireKeepInventory() {
+        return getBoolean("duels.elo.require-keep-inventory", false);
+    }
+
+    /** Seconds the 3D results screen stays visible, clamped to 0-60. */
+    public int duelResultsSeconds() {
+        return clamp(getInt("duels.results-screen.duration-seconds", 5), 0, 60);
+    }
+
+    /** Distance of the 3D results screen in front of the player, clamped to 1.0-10.0 blocks. */
+    public double duelResultsDistance() {
+        double value = getDouble("duels.results-screen.distance", 3.0);
+        return Double.isFinite(value) ? Math.max(1.0, Math.min(10.0, value)) : 3.0;
+    }
+
+    /** Ticks of the progress bar animation, clamped to 1-200. */
+    public int duelResultsAnimationTicks() {
+        return clamp(getInt("duels.results-screen.animation-ticks", 30), 1, 200);
+    }
+
+    /** Overall size multiplier of the 3D results card, clamped to 0.25-4.0. */
+    public double duelResultsScale() {
+        double value = getDouble("duels.results-screen.scale", 1.0);
+        return Double.isFinite(value) ? Math.max(0.25, Math.min(4.0, value)) : 1.0;
+    }
+
+    /** Background card color as ARGB, parsed from {@code alpha,red,green,blue}. */
+    public int duelResultsBackgroundArgb() {
+        String raw = string("duels.results-screen.backdrop.argb", "210,15,17,23");
+        String[] parts = raw.split(",");
+        if (parts.length == 4) {
+            try {
+                int alpha = clamp(Integer.parseInt(parts[0].trim()), 0, 255);
+                int red = clamp(Integer.parseInt(parts[1].trim()), 0, 255);
+                int green = clamp(Integer.parseInt(parts[2].trim()), 0, 255);
+                int blue = clamp(Integer.parseInt(parts[3].trim()), 0, 255);
+                return (alpha << 24) | (red << 16) | (green << 8) | blue;
+            } catch (NumberFormatException ignored) {
+                // Reported below; the default card color is used.
+            }
+        }
+        plugin.getLogger().warning("Invalid duels.results-screen.backdrop.argb value '" + raw + "'. Using 210,15,17,23.");
+        return (210 << 24) | (15 << 16) | (17 << 8) | 23;
+    }
+
+    /** Number of spaces that make the width of the background card, clamped to 4-128. */
+    public int duelResultsBackgroundSpaces() {
+        return clamp(getInt("duels.results-screen.backdrop.spaces", 62), 4, 128);
+    }
+
+    /** Horizontal scale of the background card, clamped to 0.1-10.0. */
+    public double duelResultsBackdropScaleX() {
+        double value = getDouble("duels.results-screen.backdrop.scale-x", 1.0);
+        return Double.isFinite(value) ? Math.max(0.1, Math.min(10.0, value)) : 1.0;
+    }
+
+    /** Vertical scale of the background card, clamped to 0.5-50.0. */
+    public double duelResultsBackdropScaleY() {
+        double value = getDouble("duels.results-screen.backdrop.scale-y", 11.0);
+        return Double.isFinite(value) ? Math.max(0.5, Math.min(50.0, value)) : 11.0;
+    }
+
+    /** Text scale of one results-screen row (title, outcome, details, rank-change, progress, footer). */
+    public double duelResultsTextScale(String part, double fallback) {
+        double value = getDouble("duels.results-screen.text-scale." + part, fallback);
+        return Double.isFinite(value) ? Math.max(0.1, Math.min(10.0, value)) : fallback;
     }
 }

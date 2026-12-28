@@ -45,6 +45,9 @@ public final class EconomyManager {
     /** Largest balance a player can hold. Keeps all arithmetic far away from overflow. */
     public static final long MAX_BALANCE = 1_000_000_000_000_000L;
 
+    /** ELO of a player who has never played a duel, until the configured value is set. */
+    public static final int DEFAULT_ELO = 1000;
+
     /** How long a sorted leaderboard snapshot is reused before it is rebuilt. */
     private static final long LEADERBOARD_CACHE_MILLIS = 7_000L;
     /** Playtime changes every second, so playtime leaderboards use a shorter cache. */
@@ -65,6 +68,8 @@ public final class EconomyManager {
     private final ExecutorService saveExecutor;
     private boolean saveQueued;
     private boolean closed;
+    /** ELO given to accounts without a duel rating. */
+    private int defaultElo = DEFAULT_ELO;
 
     public EconomyManager(YamlBalanceStore store, Logger logger) {
         this.store = store;
@@ -92,6 +97,11 @@ public final class EconomyManager {
         if (!loaded.isEmpty()) {
             logger.info("Loaded " + loaded.size() + " stored account(s).");
         }
+    }
+
+    /** Sets the ELO of new accounts and of accounts without a stored rating. */
+    public synchronized void setDefaultElo(int elo) {
+        this.defaultElo = Math.max(0, elo);
     }
 
     // ------------------------------------------------------------------ queries
@@ -135,6 +145,36 @@ public final class EconomyManager {
     public synchronized long getStat(UUID uuid, StatType type) {
         Account account = accounts.get(uuid);
         return account == null ? 0L : statValue(uuid, account, type);
+    }
+
+    /** Returns the duel ELO of a player, or the starting ELO when no account exists yet. */
+    public synchronized int getElo(UUID uuid) {
+        Account account = accounts.get(uuid);
+        return account == null ? defaultElo : account.elo();
+    }
+
+    /** Returns the number of duels the player has won, or 0 when no account exists yet. */
+    public synchronized int getDuelWins(UUID uuid) {
+        Account account = accounts.get(uuid);
+        return account == null ? 0 : account.duelWins();
+    }
+
+    /** Returns the number of duels the player has lost, or 0 when no account exists yet. */
+    public synchronized int getDuelLosses(UUID uuid) {
+        Account account = accounts.get(uuid);
+        return account == null ? 0 : account.duelLosses();
+    }
+
+    /** Returns the current duel win streak of the player, or 0 when no account exists yet. */
+    public synchronized int getDuelWinStreak(UUID uuid) {
+        Account account = accounts.get(uuid);
+        return account == null ? 0 : account.duelWinStreak();
+    }
+
+    /** Returns the best duel win streak of the player, or 0 when no account exists yet. */
+    public synchronized int getDuelBestWinStreak(UUID uuid) {
+        Account account = accounts.get(uuid);
+        return account == null ? 0 : account.duelBestWinStreak();
     }
 
     /**
@@ -274,7 +314,7 @@ public final class EconomyManager {
             return;
         }
         Account updated = existing == null
-                ? new Account(name, 0L, 0L, 0L, 0L)
+                ? newAccount(name, 0L, 0L, 0L, 0L)
                 : existing.withName(name);
         if (existing != null && !existing.name().isEmpty()) {
             nameIndex.remove(normalize(existing.name()), uuid);
@@ -307,7 +347,7 @@ public final class EconomyManager {
                 ? existing.name()
                 : (fallbackName == null ? "" : fallbackName);
         Account updated = existing == null
-                ? new Account(name, current + amount, 0L, 0L, 0L)
+                ? newAccount(name, current + amount, 0L, 0L, 0L)
                 : existing.withBalance(current + amount);
         accounts.put(uuid, updated);
         if (!name.isEmpty()) {
@@ -384,7 +424,7 @@ public final class EconomyManager {
             return true;
         }
         Account updated = existing == null
-                ? new Account(name, balance, 0L, 0L, 0L)
+                ? newAccount(name, balance, 0L, 0L, 0L)
                 : existing.withBalance(balance);
         accounts.put(uuid, updated);
         if (!name.isEmpty()) {
@@ -404,7 +444,7 @@ public final class EconomyManager {
         Account updated;
         if (existing == null) {
             String name = fallbackName == null ? "" : fallbackName;
-            updated = new Account(name, 0L, 1L, 0L, 0L);
+            updated = newAccount(name, 0L, 1L, 0L, 0L);
             if (!name.isEmpty()) {
                 indexName(name, uuid);
             }
@@ -426,7 +466,7 @@ public final class EconomyManager {
         Account updated;
         if (existing == null) {
             String name = fallbackName == null ? "" : fallbackName;
-            updated = new Account(name, 0L, 0L, 1L, 0L);
+            updated = newAccount(name, 0L, 0L, 1L, 0L);
             if (!name.isEmpty()) {
                 indexName(name, uuid);
             }
@@ -451,7 +491,7 @@ public final class EconomyManager {
         String name = player.getName();
         Account existing = accounts.get(uuid);
         if (existing == null) {
-            existing = new Account(name, 0L, 0L, 0L, 0L);
+            existing = newAccount(name, 0L, 0L, 0L, 0L);
             accounts.put(uuid, existing);
             indexName(name, uuid);
             leaderboardCache.clear();
@@ -519,6 +559,44 @@ public final class EconomyManager {
         accounts.put(uuid, account.withPlaytime(account.playtimeSeconds() + elapsedSeconds));
         leaderboardCache.remove(StatType.PLAYTIME);
         requestSave();
+    }
+
+    /**
+     * Stores the result of one completed duel: the new ELO ratings, the win and loss counters
+     * and the win streaks of both players. Missing accounts are created with the starting ELO.
+     */
+    public synchronized void recordDuelResult(UUID winnerId, String winnerName, int winnerElo,
+                                              UUID loserId, String loserName, int loserElo) {
+        if (winnerId == null || loserId == null || winnerId.equals(loserId)) {
+            return;
+        }
+        Account winner = ensureDuelAccount(winnerId, winnerName);
+        Account loser = ensureDuelAccount(loserId, loserName);
+        int streak = winner.duelWinStreak() + 1;
+        accounts.put(winnerId, winner.withDuelStats(Math.max(0, winnerElo),
+                winner.duelWins() + 1, winner.duelLosses(), streak, Math.max(winner.duelBestWinStreak(), streak)));
+        accounts.put(loserId, loser.withDuelStats(Math.max(0, loserElo),
+                loser.duelWins(), loser.duelLosses() + 1, 0, loser.duelBestWinStreak()));
+        requestSave();
+    }
+
+    private Account ensureDuelAccount(UUID uuid, String fallbackName) {
+        Account existing = accounts.get(uuid);
+        if (existing != null) {
+            return existing;
+        }
+        String name = fallbackName == null ? "" : fallbackName;
+        Account created = newAccount(name, 0L, 0L, 0L, 0L);
+        accounts.put(uuid, created);
+        if (!name.isEmpty()) {
+            indexName(name, uuid);
+        }
+        return created;
+    }
+
+    /** Creates a fresh account with the current starting ELO and an empty duel record. */
+    private Account newAccount(String name, long balance, long kills, long deaths, long playtimeSeconds) {
+        return new Account(name, balance, kills, deaths, playtimeSeconds, defaultElo, 0, 0, 0, 0);
     }
 
     private static String normalize(String name) {
