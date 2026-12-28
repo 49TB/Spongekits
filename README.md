@@ -9,9 +9,12 @@ packet-personalized 3D leaderboard hologram for every stat. A `/sponge ranks` me
 server ranks and their perks and opens the store link on click. A lag-free mine regeneration
 system (`/sponge mine ...`) lets admins select cuboidal mines with a wand, fill them with weighted
 block compositions, require a permission for each mine (`sponge.mine.<name>`) and reset them on a
-flexible timer without TPS drops. Every player-facing text
-is editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also provides
-`%sponge_...%` placeholders for player stats, ranks, the top 100 and mine countdowns.
+flexible timer without TPS drops. A complete **Duel System** (`/duel ...`) adds configurable
+duel menus, Paper dialog match-length sliders, clickable requests with inventory previews, a
+preparation lock, multi-arena snapshot restoration, round-based fights and Keep Inventory / ReKit
+inventory rules. Every player-facing text is editable in `config.yml`. When PlaceholderAPI is
+installed, SpongeKits also provides `%sponge_...%` placeholders for player stats, ranks, the top
+100 and mine countdowns.
 
 ## Features
 
@@ -51,9 +54,17 @@ is editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also p
   node (or `sponge.admin` / `sponge.mine.*`) can break blocks there. Each mine can also override
   the reset broadcast toggle, radius and reset messages with `/sponge mine broadcast` or in
   `mines.yml`; the overrides are kept across restarts and `/sponge reload`.
+- **Duel System** (`/duel ...`): a 27-slot duel menu with a Settings paper, the target's player
+  head (rank and ELO from the `DuelRankProvider` / `DuelRatingProvider` extension points, plus
+  ping), a First to N clock that opens Paper 1.21.11's native dialog with a 1-15 number-range
+  slider, and CANCEL/CONFIRM glass buttons. Players send clickable duel requests (with
+  `[View Their Inventory]` and `[ACCEPT]`), preview each other's 45-slot read-only inventory, get
+  a 30-second preparation lock, fight best-of-`2N-1` rounds in a named arena, and are restored to
+  their saved original locations at the end. Keep Inventory, Building and ReKit are enforced for
+  every round and at match end. All duel texts live in the `duels.*` section of `config.yml`.
 - **Permissions for LuckPerms**: every permission is declared in `plugin.yml` (`sponge.admin`,
   `sponge.use`, `sponge.bank`, `sponge.bal`, `sponge.pay`, `sponge.baltop`, `sponge.shop`,
-  `sponge.ranks` and `sponge.mine.*`), and every mine's permission node (default
+  `sponge.ranks`, `sponge.duel` and `sponge.mine.*`), and every mine's permission node (default
   `sponge.mine.<name>`, or the custom node set with `/sponge mine permission`) is registered
   with Bukkit's permission manager while the mine exists. LuckPerms, `/lp tree` and
   `/lp user <user> permission set sponge.` tab completion show all of them.
@@ -75,8 +86,8 @@ is editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also p
   coins cannot be turned into gold ingots or gold blocks in crafting tables or crafters, nor
   renamed or combined in anvils.
 - **Safe storage**: asynchronous saves on a single background thread, atomic file replacement and a
-  final synchronous save on shutdown. Holograms live in `holograms.yml` and mines in `mines.yml`;
-  restarts and chunk reloads never duplicate or lose them.
+  final synchronous save on shutdown. Holograms live in `holograms.yml`, mines in `mines.yml` and
+duel arenas in `arenas.yml`; restarts and chunk reloads never duplicate or lose them.
 - **PlaceholderAPI (optional)**: when PlaceholderAPI is installed, SpongeKits registers the `sponge`
   expansion for online and offline players. It provides balance, kills, deaths, KDR, playtime,
   leaderboard ranks and the top 100 of every stat. The plugin starts and runs normally without
@@ -84,8 +95,8 @@ is editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also p
 
 ## Download
 
-- **Direct jar (recommended):** open the [v1.7.3 release](https://github.com/49TB/Spongekits/releases/tag/v1.7.3)
-  and download `SpongeKits-1.7.3.jar`. The release asset is the plain jar file, not a zip archive.
+- **Direct jar (recommended):** open the [v2.0.0 release](https://github.com/49TB/Spongekits/releases/tag/v2.0.0)
+  and download `SpongeKits-2.0.0.jar`. The release asset is the plain jar file, not a zip archive.
 - **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
   the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
   tools flag that zip. If that happens, use the release asset instead.
@@ -128,7 +139,18 @@ is editable in `config.yml`. When PlaceholderAPI is installed, SpongeKits also p
 | `/sponge mine list` | Lists every mine with world, blocks, interval, countdown, fill and required permission. | `sponge.admin` |
 | `/sponge give <player> <amount>` | Adds coins to a player's balance (admin helper). | `sponge.admin` |
 | `/sponge set <player> <amount>` | Sets a player's balance exactly (admin helper). `0` is allowed. | `sponge.admin` |
-| `/sponge reload` | Reloads `config.yml`, `shop.yml`, `holograms.yml` and `mines.yml` live without a restart. | `sponge.admin` |
+| `/duel <player>` | Opens the 27-slot duel configuration menu for an online player. | `sponge.duel` |
+| `/duel accept <challenger> [token]` | Accepts a pending duel request (the clickable `[ACCEPT]` button includes the private token). | `sponge.duel` |
+| `/duel cancel [token]` | Cancels your active duel preparation (also a clickable button). | `sponge.duel` |
+| `/duel preview <player> [token]` | Opens the read-only 45-slot inventory preview of an active request partner or duel opponent. | `sponge.duel` |
+| `/duel admin setpos1 [arena]` | Sets arena region position 1 at your target block (or your position); default arena `default`. | `sponge.admin` |
+| `/duel admin setpos2 [arena]` | Sets arena region position 2 at your target block (or your position). | `sponge.admin` |
+| `/duel admin setspawn1 [arena]` | Sets arena spawn 1 at your position, including yaw and pitch. | `sponge.admin` |
+| `/duel admin setspawn2 [arena]` | Sets arena spawn 2 at your position, including yaw and pitch. | `sponge.admin` |
+| `/duel admin info [arena]` | Shows the arena region, spawns, volume and validation status. | `sponge.admin` |
+| `/duel admin reload` | Reloads `arenas.yml`. | `sponge.admin` |
+| `/sponge duel <setpos1\|setpos2\|setspawn1\|setspawn2\|info\|reload> [arena]` | Same duel arena admin commands under `/sponge`. | `sponge.admin` |
+| `/sponge reload` | Reloads `config.yml`, `shop.yml`, `holograms.yml`, `mines.yml` and `arenas.yml` live without a restart. | `sponge.admin` |
 
 Amount arguments accept plain numbers (`1000`), comma numbers (`1,000`), and case-insensitive
 suffixes: `k` = thousand, `m` = million, `b` = billion, `t` = trillion (`10k`, `1.5m`, `2b`,
@@ -152,7 +174,7 @@ individual mine nodes such as `sponge.mine.coalmine` appear in the same places.
 
 | Permission | Default | Description |
 | --- | --- | --- |
-| `sponge.admin` | Operators (`op`) | Full admin access to all Sponge commands: `/sponge give`, `/sponge set`, `/sponge reload`, `/sponge leaderboard hologram` and `/sponge mine`. Includes `sponge.use`. Also allows mining in every mine. |
+| `sponge.admin` | Operators (`op`) | Full admin access to all Sponge commands: `/sponge give`, `/sponge set`, `/sponge reload`, `/sponge leaderboard hologram`, `/sponge mine` and `/sponge duel` (also `/duel admin ...`). Includes `sponge.use`. Also allows mining in every mine. |
 | `sponge.use` | Everyone (`true`) | Access to basic Sponge commands. Includes `sponge.bank`, `sponge.bal`, `sponge.pay`, `sponge.baltop`, `sponge.shop` and `sponge.ranks`. |
 | `sponge.bank` | Everyone (`true`) | Access to `/sponge bank`. |
 | `sponge.bal` | Everyone (`true`) | Access to `/sponge bal`. |
@@ -160,6 +182,7 @@ individual mine nodes such as `sponge.mine.coalmine` appear in the same places.
 | `sponge.baltop` | Everyone (`true`) | Access to `/sponge baltop` and `/sponge leaderboard`. |
 | `sponge.shop` | Everyone (`true`) | Access to `/sponge shop`. |
 | `sponge.ranks` | Everyone (`true`) | Access to `/sponge ranks`. |
+| `sponge.duel` | Everyone (`true`) | Access to `/duel <player>`, `/duel accept`, `/duel cancel` and `/duel preview`. Admin arena setup uses `sponge.admin`. |
 | `sponge.mine.*` | Operators (`op`) | Access to mine in all Sponge mines. |
 | `sponge.mine.<name>` | Not set (`false`) | Break blocks inside mine `<name>` (for example `sponge.mine.default` or `sponge.mine.vip`). Registered at runtime for every loaded mine. |
 
@@ -757,6 +780,117 @@ Changes apply after `/sponge reload`; a reload also re-reads `mines.yml`, so edi
 regions, blocks or timers take effect without a restart. If `mines.yml` has a YAML error, the
 reload reports failure and the previous mines stay active.
 
+## Duel System
+
+### Duel menu and match length dialog
+
+Run `/duel <player>` to open the 27-slot duel configuration menu for an online player:
+
+- **Slot 11 (`PAPER` – Settings):** shows `Keep Inventory: TRUE/FALSE`, `Building: TRUE/FALSE`
+  and `ReKit: TRUE/FALSE`. Clicking it opens the settings sub-menu with the three toggles in
+  slots 11, 13 and 15 and `CANCEL` (red glass, slot 20, discard changes) and `CONFIRM` (lime glass,
+  slot 24, apply changes). Both return to the duel menu.
+- **Slot 13 (`PLAYER_HEAD`):** the target's skin with `Rank: [<rank>]`, `ELO: [<elo>]` and
+  `Ping: <ping>ms`. Rank and ELO come from the `DuelRankProvider` and `DuelRatingProvider`
+  interfaces; the defaults return `Unranked` and `1000`. A future rating or rank system can
+  replace the provider passed to `DuelManager` without changing the GUI.
+- **Slot 15 (`CLOCK`):** shows `First to <N>` and `Best of <2N - 1>`. Clicking it opens Paper
+  1.21.11's native `Dialog` with a number-range slider from `1` to `15` (step `1`, default the
+  current `N`) and `CONFIRM` / `CANCEL` buttons. `CONFIRM` saves the selected value and reopens the
+  duel menu with every toggle preserved; `CANCEL` keeps the old value.
+- **Slots 20 and 24:** `CANCEL` (red glass, closes the menu) and `CONFIRM` (lime glass, sends the
+  duel request).
+
+Default rules, timing, blocked commands and every title, item name, lore line, button and hover
+text are in the `duels` section of `config.yml`.
+
+### Requests and inventory preview
+
+- Sending a request checks anti-spam rules: one pending outgoing request per challenger, a
+  configurable cooldown per challenger/target pair, a 60-second expiry, no requests while either
+  player is in a duel, and at least one valid free arena.
+- The target receives a clickable message with `[View Their Inventory]` and `[ACCEPT]`. Click
+  commands carry a private random token (`/duel preview <challenger> <token>` and
+  `/duel accept <challenger> <token>`). Accepting is only possible for the request target and an
+  optional typed token must match the request token.
+- The preview is a read-only 45-slot menu. Bottom row (slots 36-44): helmet, chestplate, leggings,
+  boots and offhand. Second row from the bottom (slots 27-35): hotbar 0-8. Upper rows (slots 0-26):
+  main storage 9-35. Every click and drag is cancelled.
+- `/duel preview <player>` only works for a pending request partner or a duel opponent. Pending
+  requests expire automatically and are removed when a player disconnects.
+
+### Preparation lock, countdown and combat
+
+- After acceptance both players get a 30-second **FINAL PREPARATION** message with clickable
+  `[View Their Inventory]` and `[CANCEL]` buttons. During preparation the inventory is locked
+  server-side (clicks, drags, drops, swaps, pickups, eating, container opening and block
+  interactions are cancelled) and `/shop`, `/ec`, `/enderchest`, `/vault`, `/pv`, `/sponge shop`,
+  `/sponge bank` and their aliases are blocked. The list is configurable in
+  `duels.settings.blocked-commands`.
+- When preparation ends the arena cuboid is snapshotted, both inventories are saved as cloned
+  `initialSnapshot` and `roundStartSnapshot` arrays, and player 1 is teleported to `spawn1` and
+  player 2 to `spawn2`.
+- A 5-second title countdown (`5`, `4`, `3`, `2`, `1`, then `FIGHT!`) locks each player's position
+  to their spawn while keeping head rotation, eating, drinking and charging bows or crossbows.
+- During combat, lethal damage is intercepted with `EntityDamageEvent` before the player dies;
+  `PlayerDeathEvent` is a fallback that clears drops, keeps the inventory and hides the death
+  message. The loser keeps their items until the round logic decides what happens next.
+- `Building: OFF` blocks block placing, breaking, buckets, block interactions and arena block
+  explosions for both players; `Building: ON` allows building strictly inside the arena region
+  during the fight. Participants can never build outside the arena.
+- Non-participants cannot walk, teleport or ender pearl into a locked arena, cannot break, place,
+  use or explode blocks inside it, and cannot hurt or be hurt by participants.
+
+### Round flow, restoration and inventory rules
+
+- When a round ends, health, food, fire, air and potion effects are reset, both players become
+  temporarily invulnerable for the 3-second pause, and the round result and score are shown.
+- **Arena restoration** happens between rounds and at match end. Every block where the current
+  `BlockData` differs from the snapshot is set back with `applyPhysics = false` (in batches of
+  `duels.settings.restore-blocks-per-tick` blocks per tick). Containers, signs and other block
+  entities are restored from detached `BlockState` copies, so chest contents and sign text come
+  back too. Dropped items, arrows, spectral arrows, tridents, experience orbs, end crystals,
+  primed TNT, thrown potions and area effect clouds inside the cuboid are removed.
+- The inventory rules at the end of each round and match:
+
+| Keep Inventory | ReKit | Between rounds | Winner at match end | Loser at match end |
+| --- | --- | --- | --- | --- |
+| ON | ON | Both restored to `initialSnapshot` | Restored to `initialSnapshot` | Restored to `initialSnapshot` |
+| ON | OFF | Keeps remaining items and durability | Keeps final inventory | Keeps final inventory |
+| OFF | ON | Both restored to `initialSnapshot` | Restored to `initialSnapshot` | Inventory cleared; `initialSnapshot` items dropped at the arena death location (or spawn if disconnected) |
+| OFF | OFF | Keeps remaining items and durability | Keeps final inventory | Inventory cleared; remaining items dropped at the arena death location (or spawn if disconnected) |
+
+- The last round shows green `YOU WON` and red `YOU LOST` titles, followed by a 3-second victory
+  delay, the final arena reset, the inventory rules above and teleporting both players back to the
+  locations saved when the request was accepted.
+- **Disconnects:** leaving during preparation cancels the session safely and unlocks the other
+  player; leaving during the countdown, fight or round pause forfeits the match to the remaining
+  player (arena restored, Keep Inventory drop applied, winner returned home); leaving during the
+  victory delay finishes the cleanup immediately. Disconnected players are returned to their
+  saved location on their next join. When the plugin disables (`onDisable`), every running duel is
+  cleaned up, its arena restored, and both players are unlocked and teleported back.
+- **Multi-arena:** every arena name is a separate slot (`default` is preferred, then alphabetical
+  order). A running duel locks its arena until the match ends or is cancelled, so a second duel
+  automatically uses the next free valid arena.
+
+### Arena setup
+
+The bundled `plugins/SpongeKits/arenas.yml` holds every arena (region corners and spawns with
+world, coordinates, yaw and pitch). Set up an arena in game as an admin:
+
+1. `/duel admin setpos1 [arena]` and `/duel admin setpos2 [arena]` — the block you are looking at
+   (up to 6 blocks away) is used, or your current block when you look at air. No arena argument
+   uses `default`.
+2. `/duel admin setspawn1 [arena]` and `/duel admin setspawn2 [arena]` — your exact position
+   including yaw and pitch. Spawns must be inside the region.
+3. `/duel admin info [arena]` — shows the region, volume, both spawns and a validation status with
+   the exact reasons for an invalid arena (missing positions, different worlds, unloaded world,
+   spawns outside the region).
+4. `/duel admin reload` — reloads `arenas.yml` (also done by `/sponge reload`).
+
+The same subcommands are available as `/sponge duel ...`. Arena names use 1 to 32 lowercase
+letters, numbers, underscores or hyphens.
+
 ## Anti-Dupe and Protections
 
 - **Click protection:** while a bank menu is open, every `InventoryClickEvent` and
@@ -832,6 +966,13 @@ The file contains:
   `help-broadcast`; `usage-text.mine-*` and `help.mine` for subcommand usage errors and the main
   `/sponge` help page). Every player-facing text is in `config.yml`; `/sponge reload` re-reads it
   live. Per-mine overrides live in `mines.yml`.
+- **Duel System:** `duels` (`settings` timings, `restore-blocks-per-tick`, slider bounds,
+  `blocked-commands` and default rules; `values.true`/`false`; `titles` fade/stay times; `dialog`
+  title, body, slider label/format/width and confirm/cancel buttons and hovers; `gui.main`,
+  `gui.settings` and `gui.preview` titles, filler items, item materials, names and lore lines;
+  `buttons.view`/`accept`/`cancel` labels and hovers; `messages` for requests, preparation,
+  countdown, fight, round and match titles/messages and errors; `help`; and `admin` help lines,
+  set/info/reload messages, coordinate formats, status texts and validation reasons).
 - **Invalid amount reasons:** `invalid-amount-reasons` fills the `{reason}` placeholder of the
   `invalid-amount` message (`missing`, `empty`, `unknown_suffix`, `invalid_number`, `negative`,
   `too_large`, `too_small`, `out_of_range`, `invalid`).
@@ -863,11 +1004,11 @@ entries are skipped with a warning in the server console.
 Edit the files, then run `/sponge reload` in game or from the console (requires `sponge.admin`).
 Missing default keys are added to `config.yml` during the reload, and existing values and
 comments are kept. Changes apply immediately to messages, new items, open bank menus, open
-leaderboard menus, open Rank Info menus, open shop menus, holograms and mines (`config.yml`,
-`holograms.yml` and `mines.yml` are read again and every display is rebuilt; mine timers and
-countdown formats update immediately). If `config.yml`, `shop.yml`, `holograms.yml` or
-`mines.yml` has a YAML error, the reload fails with a clear message and the previous settings stay
-active; the error is written to the server console.
+leaderboard menus, open Rank Info menus, open shop menus, holograms, mines and duel arenas
+(`config.yml`, `holograms.yml`, `mines.yml` and `arenas.yml` are read again and every display is
+rebuilt; mine timers and countdown formats update immediately). If `config.yml`, `shop.yml`,
+`holograms.yml`, `mines.yml` or `arenas.yml` has a YAML error, the reload fails with a clear
+message and the previous settings stay active; the error is written to the server console.
 
 ## Storage
 
@@ -981,13 +1122,52 @@ mines:
   unreadable file is moved aside the same way and the previously loaded mines stay active (they
   are written back to `mines.yml` on the next change or shutdown).
 
+Duel arenas are stored in `plugins/SpongeKits/arenas.yml`:
+
+```yaml
+arenas:
+  default:
+    pos1:
+      world: world
+      x: 100
+      y: 64
+      z: 100
+    pos2:
+      world: world
+      x: 124
+      y: 80
+      z: 124
+    spawn1:
+      world: world
+      x: 103.5
+      y: 65.0
+      z: 112.5
+      yaw: 90.0
+      pitch: 0.0
+    spawn2:
+      world: world
+      x: 120.5
+      y: 65.0
+      z: 112.5
+      yaw: -90.0
+      pitch: 0.0
+```
+
+- `arenas.yml` is created from the bundled default on first start and saved on every
+  `/duel admin setpos1|setpos2|setspawn1|setspawn2` change. `/duel admin reload` and
+  `/sponge reload` read it again; arena locks of running duels stay active during a reload.
+- Each arena needs both region corners in the same loaded world and two spawns inside that
+  region. Invalid or incomplete arenas are skipped when a duel looks for a free arena and are
+  reported with their exact reasons by `/duel admin info [arena]`.
+- A corrupt `arenas.yml` on reload reports failure and keeps the previously loaded arenas.
+
 ## Building
 
 ```bash
 mvn -B -ntp clean package
 ```
 
-The plugin jar is written to `target/SpongeKits-1.7.3.jar`. Copy it into the server's `plugins/`
+The plugin jar is written to `target/SpongeKits-2.0.0.jar`. Copy it into the server's `plugins/`
 folder and restart the server. The build uses `-Xlint:all` and compiles without warnings.
 PlaceholderAPI `2.11.6` is a `provided` (compile-only) dependency, so it is not downloaded or
 bundled at runtime; install it on the server only if you want to use `%sponge_...%` placeholders.
@@ -999,9 +1179,9 @@ Actions tab):
 
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
-3. Reads the version from `pom.xml` (`1.7.3`).
+3. Reads the version from `pom.xml` (`2.0.0`).
 4. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
-5. Publishes the jar on a versioned release tagged `v<version>` (for example **v1.7.3**,
-   `https://github.com/49TB/Spongekits/releases/tag/v1.7.3`) and marks it as the latest release,
+5. Publishes the jar on a versioned release tagged `v<version>` (for example **v2.0.0**,
+   `https://github.com/49TB/Spongekits/releases/tag/v2.0.0`) and marks it as the latest release,
    so the plugin can be downloaded as a plain `.jar` without the artifact zip. Older releases such
    as the previous `latest` build stay online unchanged.

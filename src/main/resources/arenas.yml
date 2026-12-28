@@ -1,0 +1,5 @@
+# SpongeKits duel arenas.
+# Set up arenas in game with /duel admin setpos1|setpos2|setspawn1|setspawn2 [arena]
+# (or /sponge duel ...). Every arena needs a region (pos1/pos2) and two spawns
+# inside that region. Names use 1 to 32 letters, numbers, underscores or hyphens.
+arenas: {}

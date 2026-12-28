@@ -7,6 +7,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.spongekits.bank.BankGuiManager;
 import net.spongekits.config.PluginConfig;
+import net.spongekits.duel.DuelCommand;
 import net.spongekits.economy.EconomyManager;
 import net.spongekits.hologram.HologramManager;
 import net.spongekits.hologram.LeaderboardHologram;
@@ -27,6 +28,7 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -70,10 +72,12 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
     private final Runnable placeholderRefresh;
     private final PluginConfig config;
     private final ShopConfig shopConfig;
+    private final DuelCommand duelCommand;
 
     public SpongeCommand(EconomyManager economy, BankGuiManager bankGuis, LeaderboardGuiManager leaderboardGuis,
                          ShopGuiManager shopGuis, RanksGuiManager ranksGuis, HologramManager hologramManager,
-                         MineManager mines, Runnable placeholderRefresh, PluginConfig config, ShopConfig shopConfig) {
+                         MineManager mines, Runnable placeholderRefresh, PluginConfig config, ShopConfig shopConfig,
+                         DuelCommand duelCommand) {
         this.economy = economy;
         this.bankGuis = bankGuis;
         this.leaderboardGuis = leaderboardGuis;
@@ -85,6 +89,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         this.placeholderRefresh = placeholderRefresh;
         this.config = config;
         this.shopConfig = shopConfig;
+        this.duelCommand = duelCommand;
     }
 
     @Override
@@ -102,6 +107,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             case "ranks" -> handleRanks(sender, args);
             case "shop" -> handleShop(sender, args);
             case "mine" -> mineCommand.handle(sender, args);
+            case "duel" -> handleDuel(sender, args);
             case "give" -> handleGive(sender, args);
             case "set" -> handleSet(sender, args);
             case "reload" -> handleReload(sender, args);
@@ -134,6 +140,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
                 options.add("pay");
             }
             if (sender.hasPermission(PERMISSION_ADMIN)) {
+                options.add("duel");
                 options.add("give");
                 options.add("mine");
                 options.add("reload");
@@ -148,6 +155,11 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         }
         if (subcommand.equals("mine")) {
             return mineCommand.tabComplete(sender, args);
+        }
+        if (subcommand.equals("duel")) {
+            return sender.hasPermission(PERMISSION_ADMIN)
+                    ? duelCommand.tabCompleteAdmin(sender, Arrays.copyOfRange(args, 1, args.length))
+                    : List.of();
         }
         if (args.length == 2) {
             boolean allowed = (subcommand.equals("bal") && sender.hasPermission(PERMISSION_BAL))
@@ -470,16 +482,25 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         boolean shopLoaded = shopConfig.reload();
         boolean hologramsLoaded = hologramManager.reloadAll();
         boolean minesLoaded = mines.reloadAll();
+        boolean arenasLoaded = duelCommand.reloadArenas();
         placeholderRefresh.run();
         bankGuis.refreshOpenGuis();
         leaderboardGuis.reloadOpenGuis();
         ranksGuis.reloadOpenGuis();
         shopGuis.reloadOpenGuis();
-        if (!configLoaded || !shopLoaded || !hologramsLoaded || !minesLoaded) {
+        if (!configLoaded || !shopLoaded || !hologramsLoaded || !minesLoaded || !arenasLoaded) {
             config.send(sender, "reload-failed");
             return;
         }
         config.send(sender, "reload-success");
+    }
+
+    private void handleDuel(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(PERMISSION_ADMIN)) {
+            config.send(sender, "no-permission");
+            return;
+        }
+        duelCommand.handleAdmin(sender, Arrays.copyOfRange(args, 1, args.length));
     }
 
     // ------------------------------------------------------------------ hologram subcommands
@@ -822,6 +843,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             sendHelpLine(sender, "give");
             sendHelpLine(sender, "set");
             sendHelpLine(sender, "mine");
+            sendHelpLine(sender, "duel");
             sendHelpLine(sender, "hologram");
             sendHelpLine(sender, "reload");
         }

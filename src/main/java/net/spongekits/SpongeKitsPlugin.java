@@ -8,6 +8,10 @@ import net.spongekits.coin.CoinProtectionListener;
 import net.spongekits.coin.PvpRewardListener;
 import net.spongekits.command.SpongeCommand;
 import net.spongekits.config.PluginConfig;
+import net.spongekits.duel.ArenaManager;
+import net.spongekits.duel.DuelCommand;
+import net.spongekits.duel.DuelGuiManager;
+import net.spongekits.duel.DuelManager;
 import net.spongekits.economy.EconomyManager;
 import net.spongekits.economy.PlayerAccountListener;
 import net.spongekits.economy.YamlBalanceStore;
@@ -43,6 +47,8 @@ public final class SpongeKitsPlugin extends JavaPlugin {
     private LeaderboardGuiManager leaderboardGuis;
     private HologramManager hologramManager;
     private MineManager mineManager;
+    private DuelManager duelManager;
+    private DuelGuiManager duelGuiManager;
     private PlaceholderHook placeholderHook;
     private BukkitTask guiRefreshTask;
     private BukkitTask playtimeTask;
@@ -75,6 +81,15 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         mineManager = new MineManager(this, config);
         mineManager.start();
 
+        // Duel arenas load from arenas.yml; requests and sessions live in DuelManager.
+        ArenaManager arenaManager = new ArenaManager(this);
+        if (!arenaManager.reload()) {
+            getLogger().severe("Could not load arenas.yml. Duel arenas are empty until the file is fixed and /sponge reload succeeds.");
+        }
+        duelManager = new DuelManager(this, config, arenaManager);
+        duelGuiManager = new DuelGuiManager(this, config, duelManager);
+        DuelCommand duelCommand = new DuelCommand(config, duelManager, arenaManager, duelGuiManager);
+
         placeholderHook = null;
         refreshPlaceholderHook();
 
@@ -93,9 +108,18 @@ public final class SpongeKitsPlugin extends JavaPlugin {
             return;
         }
         SpongeCommand commandHandler = new SpongeCommand(economy, bankGuis, leaderboardGuis, shopGuis, ranksGuis,
-                hologramManager, mineManager, this::refreshPlaceholderHook, config, shopConfig);
+                hologramManager, mineManager, this::refreshPlaceholderHook, config, shopConfig, duelCommand);
         command.setExecutor(commandHandler);
         command.setTabCompleter(commandHandler);
+
+        PluginCommand duelPluginCommand = getCommand("duel");
+        if (duelPluginCommand == null) {
+            getLogger().severe("The /duel command is missing from plugin.yml. Disabling SpongeKits.");
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        duelPluginCommand.setExecutor(duelCommand);
+        duelPluginCommand.setTabCompleter(duelCommand);
 
         getServer().getPluginManager().registerEvents(new PlayerAccountListener(economy), this);
         getServer().getPluginManager().registerEvents(new PlayerStatsListener(economy), this);
@@ -107,6 +131,9 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(shopGuis, this);
         getServer().getPluginManager().registerEvents(hologramManager, this);
         getServer().getPluginManager().registerEvents(new MineListener(mineManager), this);
+        getServer().getPluginManager().registerEvents(duelManager, this);
+        getServer().getPluginManager().registerEvents(duelGuiManager, this);
+        duelManager.start();
 
         guiRefreshTask = getServer().getScheduler().runTaskTimer(this, () -> {
             bankGuis.refreshOpenGuis();
@@ -115,7 +142,7 @@ public final class SpongeKitsPlugin extends JavaPlugin {
         playtimeTask = getServer().getScheduler().runTaskTimer(this, economy::flushPlaytime,
                 PLAYTIME_FLUSH_PERIOD_TICKS, PLAYTIME_FLUSH_PERIOD_TICKS);
         hologramManager.start();
-        getLogger().info("SpongeKits enabled. Balances and stats are stored in balances.yml, holograms in holograms.yml, mines in mines.yml, settings in config.yml and shop data in shop.yml.");
+        getLogger().info("SpongeKits enabled. Balances and stats are stored in balances.yml, holograms in holograms.yml, mines in mines.yml, duel arenas in arenas.yml, settings in config.yml and shop data in shop.yml.");
     }
 
     /**
@@ -142,6 +169,11 @@ public final class SpongeKitsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (duelManager != null) {
+            duelManager.shutdown();
+            duelManager = null;
+        }
+        duelGuiManager = null;
         if (placeholderHook != null) {
             placeholderHook.unregister();
             placeholderHook = null;

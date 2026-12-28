@@ -784,4 +784,94 @@ public final class PluginConfig {
     public String minePermissionNone() {
         return string("mines.permission.none-text", "none");
     }
+
+    // ------------------------------------------------------------------ duels
+
+    /** Seconds of the preparation lock before the arena teleport, clamped to 1-600. */
+    public int duelPreparationSeconds() {
+        return clamp(getInt("duels.settings.preparation-seconds", 30), 1, 600);
+    }
+
+    /** Seconds of the title countdown before a round, clamped to 1-30. */
+    public int duelCountdownSeconds() {
+        return clamp(getInt("duels.settings.countdown-seconds", 5), 1, 30);
+    }
+
+    /** Seconds between two rounds while the arena is restored, clamped to 0-60. */
+    public int duelRoundPauseSeconds() {
+        return clamp(getInt("duels.settings.round-pause-seconds", 3), 0, 60);
+    }
+
+    /** Seconds of the victory delay before the final cleanup, clamped to 0-60. */
+    public int duelVictoryDelaySeconds() {
+        return clamp(getInt("duels.settings.victory-delay-seconds", 3), 0, 60);
+    }
+
+    /** Seconds a duel request stays valid, clamped to 5-3600. */
+    public int duelRequestExpireSeconds() {
+        return clamp(getInt("duels.settings.request-expire-seconds", 60), 5, 3600);
+    }
+
+    /** Seconds between two requests from the same challenger to the same target, clamped to 0-3600. */
+    public int duelRequestCooldownSeconds() {
+        return clamp(getInt("duels.settings.request-cooldown-seconds", 5), 0, 3600);
+    }
+
+    /** Blocks restored per tick while applying an arena snapshot, clamped to 1-1,000,000. */
+    public int duelRestoreBlocksPerTick() {
+        return clamp(getInt("duels.settings.restore-blocks-per-tick", 25000), 1, 1_000_000);
+    }
+
+    /** Smallest match length, clamped to the Paper dialog range 1-15. */
+    public int duelMinFirstTo() {
+        return clamp(getInt("duels.settings.min-first-to", 1), 1, 15);
+    }
+
+    /** Largest match length, clamped to the Paper dialog range 1-15 and at least the minimum. */
+    public int duelMaxFirstTo() {
+        int min = duelMinFirstTo();
+        return Math.max(min, clamp(getInt("duels.settings.max-first-to", 15), 1, 15));
+    }
+
+    /** Default "First to" value, clamped between the configured minimum and maximum. */
+    public int duelDefaultFirstTo() {
+        return clamp(getInt("duels.settings.defaults.first-to", 1), duelMinFirstTo(), duelMaxFirstTo());
+    }
+
+    public boolean duelDefaultKeepInventory() {
+        return getBoolean("duels.settings.defaults.keep-inventory", true);
+    }
+
+    public boolean duelDefaultBuilding() {
+        return getBoolean("duels.settings.defaults.building", false);
+    }
+
+    public boolean duelDefaultRekit() {
+        return getBoolean("duels.settings.defaults.rekit", true);
+    }
+
+    /** Commands blocked during duel preparation and active duels. */
+    public List<String> duelBlockedCommands() {
+        return stringList("duels.settings.blocked-commands");
+    }
+
+    /** Title fade-in time in ticks, clamped to 0-200. */
+    public int duelTitleFadeIn() {
+        return clamp(getInt("duels.titles.fade-in", 0), 0, 200);
+    }
+
+    /** Title stay time in ticks, clamped to 1-200. */
+    public int duelTitleStay() {
+        return clamp(getInt("duels.titles.stay", 25), 1, 200);
+    }
+
+    /** Title fade-out time in ticks, clamped to 0-200. */
+    public int duelTitleFadeOut() {
+        return clamp(getInt("duels.titles.fade-out", 5), 0, 200);
+    }
+
+    /** Configured TRUE/FALSE text for boolean settings in duel lore and messages. */
+    public String duelBoolText(boolean value) {
+        return string(value ? "duels.values.true" : "duels.values.false", value ? "TRUE" : "FALSE");
+    }
 }

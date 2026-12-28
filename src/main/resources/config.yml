@@ -61,7 +61,7 @@ invalid-amount: "<red><input> is not a valid amount. Enter a number from <min> t
 not-enough-coins: "<red>You do not have enough coins. You have <balance> <unit>.</red>"
 cannot-pay-self: "<red>You cannot pay yourself.</red>"
 reload-success: "<green>SpongeKits configuration reloaded.</green>"
-reload-failed: "<red>Could not reload config.yml, shop.yml, holograms.yml or mines.yml. Check the server console for details.</red>"
+reload-failed: "<red>Could not reload config.yml, shop.yml, holograms.yml, mines.yml or arenas.yml. Check the server console for details.</red>"
 unknown-subcommand: "<red>Unknown subcommand. Use <white>/sponge</white> for help.</red>"
 leaderboard-invalid-stat: "<red>Unknown stat <white>{input}</white>. Use <white>/sponge leaderboard <kills|deaths|baltop|playtime></white>.</red>"
 usage: "<red>Usage: <white>{usage}</white></red>"
@@ -109,6 +109,7 @@ usage-text:
   shop: "/sponge shop"
   give: "/sponge give <player> <amount>"
   set: "/sponge set <player> <amount>"
+  duel: "/sponge duel <setpos1|setpos2|setspawn1|setspawn2|info|reload> [arena]"
   reload: "/sponge reload"
 
 # Help page shown by /sponge.
@@ -149,9 +150,12 @@ help:
   hologram:
     usage: "/sponge leaderboard hologram summon|list|move|tphere|scale|remove"
     description: "Summon, move, scale, list and remove leaderboard holograms."
+  duel:
+    usage: "/sponge duel <setpos1|setpos2|setspawn1|setspawn2|info|reload> [arena]"
+    description: "Set up duel arenas, show arena info and reload arenas.yml."
   reload:
     usage: "/sponge reload"
-    description: "Reload config.yml, shop.yml, holograms.yml and mines.yml."
+    description: "Reload config.yml, shop.yml, holograms.yml, mines.yml and arenas.yml."
 
 # ------------------------------------------------------------
 # Economy messages
@@ -834,3 +838,263 @@ mines:
     - "<#555555>| <white>/sponge mine list</white> <dark_gray>-</dark_gray> <gray>List every mine.</gray>"
   # Help line for /sponge mine broadcast, sent after the "help" lines (the prefix is not added).
   help-broadcast: "<#555555>| <white>/sponge mine broadcast <name> [broadcast-reset|reset-radius|reset-broadcast|reset-manual|reset-actionbar] [value|inherit] | reset</white> <dark_gray>-</dark_gray> <gray>Show or change a mine's reset broadcast overrides (reset clears all).</gray>"
+
+# ------------------------------------------------------------
+# Duel System (/duel)
+# ------------------------------------------------------------
+# Duel arenas are saved in arenas.yml. Every arena is a cuboid region with two
+# spawn points. Players open the duel menu with /duel <player>, pick rules and
+# send a request. After acceptance both players get a preparation lock, are
+# teleported to the arena spawns for a countdown and fight best of 2N-1 rounds.
+# Every duel chat message, button, hover text, GUI title, item name and lore
+# line lives in this section (the configured prefix is added to chat messages).
+duels:
+  # Timing, limits and queue rules.
+  settings:
+    # Seconds of inventory lock before the first round (and before the teleport).
+    preparation-seconds: 30
+    # Seconds of the title countdown (5, 4, 3, 2, 1) with the movement lock.
+    countdown-seconds: 5
+    # Seconds between two rounds while the arena is restored.
+    round-pause-seconds: 3
+    # Seconds the YOU WON / YOU LOST titles stay before the teleport back.
+    victory-delay-seconds: 3
+    # Seconds a duel request stays clickable before it expires.
+    request-expire-seconds: 60
+    # Seconds a player must wait between two requests to the same player.
+    request-cooldown-seconds: 5
+    # Blocks restored per tick while an arena snapshot is applied in batches.
+    restore-blocks-per-tick: 25000
+    # Match length slider bounds (Paper dialog: 1 to 15, step 1).
+    min-first-to: 1
+    max-first-to: 15
+    # Commands blocked during preparation and an active duel. Multi-word entries
+    # match the start of the command (e.g. "sponge shop"). Aliases registered by
+    # the command's plugin are blocked automatically too.
+    blocked-commands:
+      - "shop"
+      - "ec"
+      - "enderchest"
+      - "echest"
+      - "vault"
+      - "pv"
+      - "playervaults"
+      - "sponge shop"
+      - "sponge bank"
+    # Default rules when the duel menu opens.
+    defaults:
+      keep-inventory: true
+      building: false
+      rekit: true
+      first-to: 1
+  # Texts used for boolean settings in lore and messages.
+  values:
+    true: "TRUE"
+    false: "FALSE"
+  # Title timing in ticks (20 ticks = 1 second).
+  titles:
+    fade-in: 0
+    stay: 25
+    fade-out: 5
+  # Paper 1.21.11 dialog opened by clicking the CLOCK item in the duel menu.
+  # The slider uses min-first-to, max-first-to and step 1.
+  # slider-label-format: first %s is the slider label, second %s is the value.
+  dialog:
+    title: "<gradient:#FFE090:#FFC326><bold>Match Length</bold></gradient> <dark_gray>»</dark_gray> <white>{player}</white>"
+    body:
+      - "<gray>Choose how many rounds you need to win against <white>{player}</white>."
+      - "<gray>The match is best of <white>{best_of}</white> rounds."
+    slider-label: "<#FFE090>First to"
+    slider-label-format: "%s: %s"
+    slider-width: 300
+    confirm-button: "<green><bold>CONFIRM</bold></green>"
+    confirm-hover: "<gray>Save the selected match length and return to the duel menu.</gray>"
+    cancel-button: "<red><bold>CANCEL</bold></red>"
+    cancel-hover: "<gray>Keep <white>First to {first_to}</white> and return to the duel menu.</gray>"
+  # Duel menus. Placeholders: {player} (target), {rank}, {elo}, {ping},
+  # {first_to}, {best_of}, {keep_inventory}, {building}, {rekit}, {value}.
+  gui:
+    # Main 27-slot duel menu: settings (11), player head (13), match length (15),
+    # CANCEL red glass (20) and CONFIRM lime glass (24).
+    main:
+      title: "<gradient:#FFE090:#FFC326><bold>Duel</bold></gradient> <dark_gray>»</dark_gray> <white>{player}</white>"
+      filler-material: BLACK_STAINED_GLASS_PANE
+      filler-name: " "
+      settings:
+        material: PAPER
+        name: "<#FFE090><bold>Settings</bold>"
+        lore:
+          - "<#555555>| <gray>Keep Inventory: <white>{keep_inventory}</white>"
+          - "<#555555>| <gray>Building: <white>{building}</white>"
+          - "<#555555>| <gray>ReKit: <white>{rekit}</white>"
+          - ""
+          - "<yellow>Click to change.</yellow>"
+      head:
+        name: "<white><bold>{player}</bold></white>"
+        lore:
+          - "<#555555>| <gray>Rank: <white>[{rank}]</white>"
+          - "<#555555>| <gray>ELO: <white>[{elo}]</white>"
+          - "<#555555>| <gray>Ping: <white>{ping}ms</white>"
+      length:
+        material: CLOCK
+        name: "<#FFE090><bold>First to {first_to}</bold>"
+        lore:
+          - "<#555555>| <gray>Best of <white>{best_of}</white>"
+          - ""
+          - "<yellow>Click to change.</yellow>"
+      cancel:
+        name: "<red><bold>CANCEL</bold></red>"
+        lore:
+          - "<gray>Close the duel menu.</gray>"
+      confirm:
+        name: "<green><bold>CONFIRM</bold></green>"
+        lore:
+          - "<gray>Send a duel request to <white>{player}</white>.</gray>"
+    # Settings sub-menu with Keep Inventory (11), Building (13), ReKit (15),
+    # CANCEL (20) and CONFIRM (24).
+    settings:
+      title: "<gradient:#FFE090:#FFC326><bold>Duel Settings</bold></gradient> <dark_gray>»</dark_gray> <white>{player}</white>"
+      filler-material: BLACK_STAINED_GLASS_PANE
+      filler-name: " "
+      keep-inventory:
+        material: CHEST
+        name: "<#FFE090><bold>Keep Inventory</bold>"
+        lore:
+          - "<#555555>| <gray>Current: <white>{value}</white>"
+          - ""
+          - "<gray>ON: both players get their items back after each round and at the end of the match.</gray>"
+          - "<gray>OFF: the loser drops their items at the end of the match.</gray>"
+          - ""
+          - "<yellow>Click to toggle.</yellow>"
+      building:
+        material: BRICKS
+        name: "<#FFE090><bold>Building</bold>"
+        lore:
+          - "<#555555>| <gray>Current: <white>{value}</white>"
+          - ""
+          - "<gray>ON: players can place and break blocks inside the arena.</gray>"
+          - "<gray>OFF: block placing and breaking is blocked during the duel.</gray>"
+          - ""
+          - "<yellow>Click to toggle.</yellow>"
+      rekit:
+        material: IRON_SWORD
+        name: "<#FFE090><bold>ReKit</bold>"
+        lore:
+          - "<#555555>| <gray>Current: <white>{value}</white>"
+          - ""
+          - "<gray>ON: both players are restored to their round 1 inventory every round.</gray>"
+          - "<gray>OFF: both players keep their remaining items and durability.</gray>"
+          - ""
+          - "<yellow>Click to toggle.</yellow>"
+      cancel:
+        name: "<red><bold>CANCEL</bold></red>"
+        lore:
+          - "<gray>Discard changes and go back.</gray>"
+      confirm:
+        name: "<green><bold>CONFIRM</bold></green>"
+        lore:
+          - "<gray>Apply these settings and go back.</gray>"
+    # Read-only 45-slot opponent inventory preview.
+    preview:
+      title: "<gradient:#FFE090:#FFC326><bold>Inventory Preview</bold></gradient> <dark_gray>»</dark_gray> <white>{player}</white>"
+      filler-material: GRAY_STAINED_GLASS_PANE
+      filler-name: " "
+  # Clickable buttons in duel chat messages. {player} is the opponent.
+  buttons:
+    view:
+      label: "<aqua><bold>[View Their Inventory]</bold></aqua>"
+      hover: "<gray>Open a read-only preview of <white>{player}</white>'s inventory.</gray>"
+    accept:
+      label: "<green><bold>[ACCEPT]</bold></green>"
+      hover: "<gray>Accept the duel request from <white>{player}</white>.</gray>"
+    cancel:
+      label: "<red><bold>[CANCEL]</bold></red>"
+      hover: "<gray>Cancel the duel preparation.</gray>"
+  # Chat messages (the configured prefix is added).
+  # Common placeholders: {player} (opponent/target/challenger), {opponent}, {target},
+  # {challenger}, {seconds}, {round}, {first_to}, {best_of}, {keep_inventory}, {building},
+  # {rekit}, {score1}, {score2}, {score}, {arena}. Title keys take the same placeholders.
+  messages:
+    player-not-found: "<red>Player <white>{player}</white> is not online.</red>"
+    cannot-duel-self: "<red>You cannot duel yourself.</red>"
+    request-sent: "<#FFE090>You sent a duel request to <white>{player}</white>. <gray>First to <white>{first_to}</white> <dark_gray>|</dark_gray> <gray>Keep Inventory: <white>{keep_inventory}</white> <dark_gray>|</dark_gray> <gray>Building: <white>{building}</white> <dark_gray>|</dark_gray> <gray>ReKit: <white>{rekit}</white></gray>"
+    request-received: "<#FFE090><bold>DUEL REQUEST</bold> <dark_gray>»</dark_gray> <white>{player}</white> <gray>wants to duel. First to <white>{first_to}</white> <dark_gray>|</dark_gray> <gray>Keep Inventory: <white>{keep_inventory}</white> <dark_gray>|</dark_gray> <gray>Building: <white>{building}</white> <dark_gray>|</dark_gray> <gray>ReKit: <white>{rekit}</white> {view_button} {accept_button}"
+    request-cooldown: "<red>Wait <white>{seconds}</white> second(s) before sending another duel request to <white>{player}</white>.</red>"
+    request-pending: "<red>You already have a pending duel request to <white>{player}</white>. Wait until it is accepted or expires.</red>"
+    request-expired: "<gray>Your duel request to <white>{player}</white> expired.</gray>"
+    request-expired-target: "<gray>The duel request from <white>{player}</white> expired.</gray>"
+    no-request: "<red>You have no pending duel request from <white>{player}</white>.</red>"
+    invalid-token: "<red>That duel request is no longer valid.</red>"
+    target-busy: "<red><white>{player}</white> is busy with another duel.</red>"
+    challenger-busy: "<red>You cannot send a duel request while you are in a duel.</red>"
+    you-busy: "<red>You are already in a duel.</red>"
+    arena-unavailable: "<red>No duel arena is free right now. Ask an admin to set up and free an arena.</red>"
+    preparing: "<#FFE090><bold>FINAL PREPARATION</bold> <dark_gray>»</dark_gray> <gray>You have <white>{seconds}</white> seconds to prepare against <white>{player}</white>. Your inventory is locked. {view_button} {cancel_button}"
+    preparation-cancelled: "<yellow>Duel preparation was cancelled.</yellow>"
+    preparation-cancelled-other: "<yellow><white>{player}</white> cancelled the duel preparation.</yellow>"
+    preparation-cancel-none: "<red>You are not in duel preparation.</red>"
+    command-blocked: "<red>You cannot use <white>{command}</white> during a duel.</red>"
+    countdown-title: "<gradient:#FFE090:#FFC326><bold>{seconds}</bold></gradient>"
+    countdown-subtitle: "<gray>Get ready to fight <white>{player}</white>.</gray>"
+    fight-title: "<gradient:#FFC090:#FF6B35><bold>FIGHT!</bold></gradient>"
+    fight-subtitle: "<gray>First to <white>{first_to}</white> wins.</gray>"
+    round-over: "<#FFE090><bold>ROUND {round}</bold> <dark_gray>»</dark_gray> <white>{winner}</white> <gray>wins the round. Score: <white>{score1} - {score2}</white></gray>"
+    round-title-winner: "<green><bold>ROUND WON</bold></green>"
+    round-subtitle-winner: "<gray>Score: <white>{score1} - {score2}</white></gray>"
+    round-title-loser: "<red><bold>ROUND LOST</bold></red>"
+    round-subtitle-loser: "<gray>Score: <white>{score1} - {score2}</white></gray>"
+    match-win-title: "<green><bold>YOU WON</bold></green>"
+    match-win-subtitle: "<gray>Final score: <white>{score1} - {score2}</white></gray>"
+    match-lose-title: "<red><bold>YOU LOST</bold></red>"
+    match-lose-subtitle: "<gray>Final score: <white>{score1} - {score2}</white></gray>"
+    match-win-message: "<green>You won the duel against <white>{player}</white>! <gray>Final score: <white>{score1} - {score2}</white></gray>"
+    match-lose-message: "<red>You lost the duel against <white>{player}</white>. <gray>Final score: <white>{score1} - {score2}</white></gray>"
+    match-forfeit-win: "<green><white>{player}</white> disconnected. You win the duel!</green>"
+    returned: "<green>You were returned to your original location.</green>"
+    preview-unavailable: "<red>You can only preview the inventory of an active duel opponent or request partner.</red>"
+    preview-offline: "<red><white>{player}</white> is not online.</red>"
+  # Help lines shown by /duel without arguments (the prefix is not added).
+  help:
+    - "<gradient:#FFE090:#FFC326><bold>Duels</bold></gradient> <dark_gray>|</dark_gray> <gray>Commands:</gray>"
+    - "<#555555>| <white>/duel <player></white> <dark_gray>-</dark_gray> <gray>Open the duel menu for a player.</gray>"
+    - "<#555555>| <white>/duel accept <player></white> <dark_gray>-</dark_gray> <gray>Accept a duel request.</gray>"
+    - "<#555555>| <white>/duel cancel</white> <dark_gray>-</dark_gray> <gray>Cancel duel preparation.</gray>"
+    - "<#555555>| <white>/duel preview <player></white> <dark_gray>-</dark_gray> <gray>Preview your opponent's inventory.</gray>"
+    - "<#555555>| <white>/duel admin ...</white> <dark_gray>-</dark_gray> <gray>Set up duel arenas (admins).</gray>"
+  # Arena setup commands: /duel admin ... and /sponge duel ... (permission sponge.admin).
+  admin:
+    help:
+      - "<gradient:#FFE090:#FFC326><bold>Duel Admin</bold></gradient> <dark_gray>|</dark_gray> <gray>Commands:</gray>"
+      - "<#555555>| <white>/duel admin setpos1 [arena]</white> <dark_gray>-</dark_gray> <gray>Set arena region position 1 at your target block or position.</gray>"
+      - "<#555555>| <white>/duel admin setpos2 [arena]</white> <dark_gray>-</dark_gray> <gray>Set arena region position 2 at your target block or position.</gray>"
+      - "<#555555>| <white>/duel admin setspawn1 [arena]</white> <dark_gray>-</dark_gray> <gray>Set spawn 1 including your yaw and pitch.</gray>"
+      - "<#555555>| <white>/duel admin setspawn2 [arena]</white> <dark_gray>-</dark_gray> <gray>Set spawn 2 including your yaw and pitch.</gray>"
+      - "<#555555>| <white>/duel admin info [arena]</white> <dark_gray>-</dark_gray> <gray>Show the arena coordinates and validation status.</gray>"
+      - "<#555555>| <white>/duel admin reload</white> <dark_gray>-</dark_gray> <gray>Reload arenas.yml.</gray>"
+    invalid-name: "<red><white>{input}</white> is not a valid arena name. Use 1 to 32 letters, numbers, underscores or hyphens.</red>"
+    pos1-set: "<green>Arena <white>{arena}</white> position 1 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>.</green>"
+    pos2-set: "<green>Arena <white>{arena}</white> position 2 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>.</green>"
+    spawn1-set: "<green>Arena <white>{arena}</white> spawn 1 set to <white>{x}, {y}, {z}</white> in <white>{world}</white> <gray>(yaw {yaw}, pitch {pitch})</gray>.</green>"
+    spawn2-set: "<green>Arena <white>{arena}</white> spawn 2 set to <white>{x}, {y}, {z}</white> in <white>{world}</white> <gray>(yaw {yaw}, pitch {pitch})</gray>.</green>"
+    not-found: "<red>Arena <white>{arena}</white> was not created yet. Set its positions first with <white>/duel admin setpos1 {arena}</white>.</red>"
+    not-set: "not set"
+    # Formats used for {pos1}, {pos2}, {spawn1} and {spawn2} in /duel admin info.
+    format-corner: "{world} {x}, {y}, {z}"
+    format-spawn: "{world} {x}, {y}, {z} (yaw {yaw}, pitch {pitch})"
+    info-header: "<gradient:#FFE090:#FFC326><bold>Arena</bold></gradient> <dark_gray>»</dark_gray> <white>{arena}</white>"
+    info-region: "<#555555>| <gray>Region: <white>{pos1}</white> <dark_gray>→</dark_gray> <white>{pos2}</white> <dark_gray>({volume} blocks)</dark_gray></gray>"
+    info-spawn1: "<#555555>| <gray>Spawn 1: <white>{spawn1}</white></gray>"
+    info-spawn2: "<#555555>| <gray>Spawn 2: <white>{spawn2}</white></gray>"
+    info-status: "<#555555>| <gray>Status: {status}</gray>"
+    status-valid: "<green>Valid</green>"
+    status-invalid: "<red>Invalid ({reasons})</red>"
+    reason-separator: ", "
+    reasons:
+      region-missing: "region positions are not both set"
+      worlds-differ: "position 1 and position 2 are in different worlds"
+      world-missing: "the arena world is not loaded"
+      spawns-missing: "spawn positions are not both set"
+      spawn-world: "spawns must be in the same world as the arena region"
+      spawn-outside: "spawns must be inside the arena region"
+    reload-success: "<green>Duel arenas reloaded from arenas.yml.</green>"
+    reload-failed: "<red>Could not reload arenas.yml. Check the server console for details.</red>"
