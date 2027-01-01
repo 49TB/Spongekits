@@ -5,9 +5,9 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.spongekits.config.PluginConfig;
 
 /**
- * Builds the configurable Unicode progress bar used by {@code /duel stats} and
- * the 3D results screen. The bar has full segments, one optional partial segment
- * and empty segments, so the animation moves in half steps instead of whole cells.
+ * Builds the configurable Unicode progress bar shown by {@code /duel stats}. The bar
+ * has full segments, one optional partial segment and empty segments. The results HUD
+ * itself uses a physical BlockDisplay progress bar instead of text.
  */
 public final class DuelProgressBar {
 

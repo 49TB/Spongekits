@@ -38,6 +38,11 @@ public final class DuelSession {
     private ItemStack[] initial2;
     private ItemStack[] roundStart1;
     private ItemStack[] roundStart2;
+    private ItemStack[] endOfRound1;
+    private ItemStack[] endOfRound2;
+    private ItemStack endCursor1;
+    private ItemStack endCursor2;
+    private boolean inventoryCleared;
     private ArenaSnapshot snapshot;
     private UUID matchWinner;
     private UUID matchLoser;
@@ -176,6 +181,41 @@ public final class DuelSession {
         }
     }
 
+    /** Inventory captured right before a round ends (before the intermission clear). */
+    public ItemStack[] endOfRoundSnapshot(UUID playerId) {
+        return player1.equals(playerId) ? endOfRound1 : endOfRound2;
+    }
+
+    public void setEndOfRoundSnapshot(UUID playerId, ItemStack[] snapshot) {
+        if (player1.equals(playerId)) {
+            endOfRound1 = snapshot;
+        } else if (player2.equals(playerId)) {
+            endOfRound2 = snapshot;
+        }
+    }
+
+    /** Cursor stack captured together with the end-of-round inventory, or {@code null}. */
+    public ItemStack endCursor(UUID playerId) {
+        return player1.equals(playerId) ? endCursor1 : endCursor2;
+    }
+
+    public void setEndCursor(UUID playerId, ItemStack item) {
+        if (player1.equals(playerId)) {
+            endCursor1 = item;
+        } else if (player2.equals(playerId)) {
+            endCursor2 = item;
+        }
+    }
+
+    /** True while both inventories are cleared during the intermission between rounds. */
+    public boolean isInventoryCleared() {
+        return inventoryCleared;
+    }
+
+    public void setInventoryCleared(boolean inventoryCleared) {
+        this.inventoryCleared = inventoryCleared;
+    }
+
     public ArenaSnapshot snapshot() {
         return snapshot;
     }
@@ -269,6 +309,11 @@ public final class DuelSession {
         initial2 = null;
         roundStart1 = null;
         roundStart2 = null;
+        endOfRound1 = null;
+        endOfRound2 = null;
+        endCursor1 = null;
+        endCursor2 = null;
+        inventoryCleared = false;
     }
 
     // ------------------------------------------------------------------ results screen and ELO

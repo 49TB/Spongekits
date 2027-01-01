@@ -30,7 +30,8 @@ public final class DuelCommand implements CommandExecutor, TabCompleter {
     public static final String PERMISSION_DUEL = "sponge.duel";
     public static final String PERMISSION_ADMIN = "sponge.admin";
     private static final List<String> ADMIN_SUBCOMMANDS = List.of(
-            "setpos1", "setpos2", "setspawn1", "setspawn2", "info", "reload");
+            "setpos1", "setpos2", "setspawn1", "setspawn2", "info", "reload", "test");
+    private static final List<String> TEST_MODES = List.of("win", "lose");
     private static final int TARGET_BLOCK_REACH = 6;
 
     private final PluginConfig config;
@@ -249,7 +250,7 @@ public final class DuelCommand implements CommandExecutor, TabCompleter {
         Component currentRank = Text.parse(snapshot.tier().display());
         Component nextRank = snapshot.nextTier() != null
                 ? Text.parse(snapshot.nextTier().display())
-                : config.component("duels.results-screen.max-rank");
+                : config.component("duels.results-screen.hud.texts.max-rank");
         List<TagResolver> resolvers = new ArrayList<>();
         resolvers.add(Placeholder.unparsed("player", displayName));
         resolvers.add(Placeholder.unparsed("rank_icon", snapshot.tier().icon() == null ? "" : snapshot.tier().icon()));
@@ -296,8 +297,35 @@ public final class DuelCommand implements CommandExecutor, TabCompleter {
                     config.send(sender, "duels.admin.reload-failed");
                 }
             }
+            case "test" -> handleTestHud(sender, adminArgs);
             default -> config.sendLines(sender, "duels.admin.help");
         }
+    }
+
+    /**
+     * Previews the camera-locked results HUD (with {@code +24} or {@code -22} simulated ELO)
+     * for the executing admin without touching saved stats.
+     */
+    private void handleTestHud(CommandSender sender, String[] adminArgs) {
+        if (!(sender instanceof Player player)) {
+            config.send(sender, "player-only");
+            return;
+        }
+        if (adminArgs.length != 2) {
+            config.send(sender, "duels.admin.test-usage");
+            return;
+        }
+        String mode = adminArgs[1].toLowerCase(Locale.ROOT);
+        if (!mode.equals("win") && !mode.equals("lose")) {
+            config.send(sender, "duels.admin.test-usage");
+            return;
+        }
+        boolean win = mode.equals("win");
+        if (!duelManager.showTestHud(player, win)) {
+            config.send(sender, "duels.admin.test-unavailable");
+            return;
+        }
+        config.send(sender, win ? "duels.admin.test-win" : "duels.admin.test-lose");
     }
 
     /** Reloads arenas.yml. Used by {@code /sponge reload}. */
@@ -320,6 +348,23 @@ public final class DuelCommand implements CommandExecutor, TabCompleter {
             names.add(DuelArena.DEFAULT_NAME);
             names.addAll(arenaManager.names());
             return filter(names, adminArgs[1]);
+        }
+        if (adminArgs.length == 2 && sub.equals("test")) {
+            return filter(TEST_MODES, adminArgs[1]);
+        }
+        return List.of();
+    }
+
+    /** Tab completion for {@code /sponge admin ...} (args include the leading "admin"). */
+    public List<String> tabCompleteSpongeAdmin(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(PERMISSION_ADMIN) || args.length == 0) {
+            return List.of();
+        }
+        if (args.length == 2) {
+            return filter(List.of("test"), args[1]);
+        }
+        if (args.length == 3 && args[1].equalsIgnoreCase("test")) {
+            return filter(TEST_MODES, args[2]);
         }
         return List.of();
     }

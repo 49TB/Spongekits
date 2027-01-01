@@ -10,6 +10,7 @@ import net.spongekits.stats.StatType;
 import net.spongekits.util.NumberFormatMode;
 import net.spongekits.util.NumberUtil;
 import net.spongekits.util.Text;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
@@ -70,7 +71,8 @@ public final class PluginConfig {
     private volatile float leaderboardAnimationVolume = 0.35f;
     private volatile float leaderboardAnimationStartPitch = 0.8f;
     private volatile float leaderboardAnimationEndPitch = 1.6f;
-    private volatile List<RankTier> duelRankTiers = List.of(new RankTier("unranked", 0, "<gray>Unranked", "\u25CF"));
+    private volatile List<RankTier> duelRankTiers = List.of(
+            new RankTier("unranked", 0, "<gray>Unranked", "\u25CF", Material.PAPER));
 
     public PluginConfig(Plugin plugin) {
         this.plugin = plugin;
@@ -120,8 +122,9 @@ public final class PluginConfig {
         }
         boolean migrated = migrateLegacyMineConfig(loaded);
         boolean prepUpdated = migratePreparationSeconds(loaded);
+        boolean resultsHudMoved = migrateResultsScreenHud(loaded);
         int added = mergeMissingKeys(loaded, defaults);
-        if (added > 0 || migrated || prepUpdated) {
+        if (added > 0 || migrated || prepUpdated || resultsHudMoved) {
             try {
                 loaded.save(file);
                 if (migrated) {
@@ -129,6 +132,9 @@ public final class PluginConfig {
                 }
                 if (prepUpdated) {
                     plugin.getLogger().info("Updated duels.settings.preparation-seconds from the old 30-second default to 10 in config.yml.");
+                }
+                if (resultsHudMoved) {
+                    plugin.getLogger().info("Moved the old results-screen texts to duels.results-screen.hud.texts in config.yml. Customized values were kept; the old backdrop, text-scale, rank-line and progress-line keys were removed. The /duel stats bar stays in duels.results-screen.progress-bar.");
                 }
                 if (added > 0) {
                     plugin.getLogger().info("Added " + added + " missing default key(s) from the bundled config.yml to config.yml.");
@@ -159,6 +165,57 @@ public final class PluginConfig {
         }
         loaded.set("duels.settings.preparation-seconds", 10);
         return true;
+    }
+
+    /**
+     * v2.1.0 stored the results-screen texts directly under {@code duels.results-screen} and used
+     * a 3D card backdrop with a text-scale table. v2.2.0 replaces that screen with the
+     * camera-locked 2D HUD, whose texts live under {@code duels.results-screen.hud.texts}.
+     * This one-time move keeps customized titles, outcomes, rank-change lines, delta styles,
+     * MAX label and footer, drops the obsolete backdrop, text-scale, rank-line and progress-line
+     * keys, and updates the old default distance {@code 3.0} to the new default {@code 2.2}.
+     * The {@code duels.results-screen.progress-bar} section is kept because {@code /duel stats}
+     * still uses it.
+     *
+     * @return {@code true} when something was moved or removed
+     */
+    private boolean migrateResultsScreenHud(YamlConfiguration loaded) {
+        if (loaded.contains("duels.results-screen.hud")) {
+            return false;
+        }
+        String base = "duels.results-screen.";
+        boolean legacy = loaded.contains(base + "title")
+                || loaded.contains(base + "backdrop")
+                || loaded.contains(base + "text-scale")
+                || loaded.contains(base + "progress-line");
+        if (!legacy) {
+            return false;
+        }
+        boolean changed = false;
+        for (String key : new String[]{"title", "victory", "defeat", "delta-gain", "delta-loss",
+                "delta-none", "rank-up", "rank-down", "max-rank", "footer"}) {
+            String path = base + key;
+            if (loaded.contains(path)) {
+                String value = loaded.getString(path);
+                if (value != null) {
+                    loaded.set(base + "hud.texts." + key, value);
+                }
+                loaded.set(path, null);
+                changed = true;
+            }
+        }
+        for (String obsolete : new String[]{"backdrop", "text-scale", "rank-line", "progress-line"}) {
+            String path = base + obsolete;
+            if (loaded.contains(path)) {
+                loaded.set(path, null);
+                changed = true;
+            }
+        }
+        if (Math.abs(loaded.getDouble(base + "distance", 2.2) - 3.0) < 1.0E-9) {
+            loaded.set(base + "distance", 2.2);
+            changed = true;
+        }
+        return changed;
     }
 
     /**
@@ -324,9 +381,9 @@ public final class PluginConfig {
     }
 
     /**
-     * Reads the ranked tiers from {@code duels.ranks.tiers.<id>} (min-elo, display, icon) and
-     * sorts them by min-elo, lowest first. Missing or empty sections fall back to one gray
-     * Unranked tier so the duel system always has a valid tier list.
+     * Reads the ranked tiers from {@code duels.ranks.tiers.<id>} (min-elo, display, icon,
+     * item) and sorts them by min-elo, lowest first. Missing or empty sections fall back to
+     * one gray Unranked tier so the duel system always has a valid tier list.
      */
     private List<RankTier> loadDuelRankTiers() {
         List<RankTier> tiers = new ArrayList<>();
@@ -348,11 +405,18 @@ public final class PluginConfig {
                     display = "<gray>" + Character.toUpperCase(id.charAt(0)) + id.substring(1);
                 }
                 String icon = tier.getString("icon", "\u25CF");
-                tiers.add(new RankTier(id, minElo, display, icon == null ? "" : icon));
+                String rawItem = tier.getString("item", "PAPER");
+                Material item = rawItem == null || rawItem.isBlank() ? null : Material.matchMaterial(rawItem.trim());
+                if (item == null || item.isAir() || !item.isItem()) {
+                    plugin.getLogger().warning("Invalid item '" + rawItem + "' for duels.ranks.tiers." + key
+                            + ".item. Using PAPER.");
+                    item = Material.PAPER;
+                }
+                tiers.add(new RankTier(id, minElo, display, icon == null ? "" : icon, item));
             }
         }
         if (tiers.isEmpty()) {
-            tiers.add(new RankTier("unranked", 0, "<gray>Unranked", "\u25CF"));
+            tiers.add(new RankTier("unranked", 0, "<gray>Unranked", "\u25CF", Material.PAPER));
         }
         tiers.sort(Comparator.comparingInt(RankTier::minElo));
         return List.copyOf(tiers);
@@ -963,67 +1027,196 @@ public final class PluginConfig {
         return getBoolean("duels.elo.require-keep-inventory", false);
     }
 
-    /** Seconds the 3D results screen stays visible, clamped to 0-60. */
+    /** Seconds the results HUD stays visible, clamped to 0-60. */
     public int duelResultsSeconds() {
         return clamp(getInt("duels.results-screen.duration-seconds", 5), 0, 60);
     }
 
-    /** Distance of the 3D results screen in front of the player, clamped to 1.0-10.0 blocks. */
+    /** Distance of the results HUD in front of the viewer's eye, clamped to 1.0-10.0 blocks. */
     public double duelResultsDistance() {
-        double value = getDouble("duels.results-screen.distance", 3.0);
-        return Double.isFinite(value) ? Math.max(1.0, Math.min(10.0, value)) : 3.0;
+        double value = getDouble("duels.results-screen.distance", 2.2);
+        return Double.isFinite(value) ? Math.max(1.0, Math.min(10.0, value)) : 2.2;
     }
 
-    /** Ticks of the progress bar animation, clamped to 1-200. */
+    /** Ticks of the results HUD progress bar animation, clamped to 1-200. */
     public int duelResultsAnimationTicks() {
         return clamp(getInt("duels.results-screen.animation-ticks", 30), 1, 200);
     }
 
-    /** Overall size multiplier of the 3D results card, clamped to 0.25-4.0. */
+    /** Overall size multiplier of the results HUD panel, clamped to 0.25-4.0. */
     public double duelResultsScale() {
         double value = getDouble("duels.results-screen.scale", 1.0);
         return Double.isFinite(value) ? Math.max(0.25, Math.min(4.0, value)) : 1.0;
     }
 
-    /** Background card color as ARGB, parsed from {@code alpha,red,green,blue}. */
-    public int duelResultsBackgroundArgb() {
-        String raw = string("duels.results-screen.backdrop.argb", "210,15,17,23");
-        String[] parts = raw.split(",");
-        if (parts.length == 4) {
-            try {
-                int alpha = clamp(Integer.parseInt(parts[0].trim()), 0, 255);
-                int red = clamp(Integer.parseInt(parts[1].trim()), 0, 255);
-                int green = clamp(Integer.parseInt(parts[2].trim()), 0, 255);
-                int blue = clamp(Integer.parseInt(parts[3].trim()), 0, 255);
-                return (alpha << 24) | (red << 16) | (green << 8) | blue;
-            } catch (NumberFormatException ignored) {
-                // Reported below; the default card color is used.
-            }
+    // ---- camera-locked 2D results HUD (BlockDisplay / ItemDisplay / TextDisplay)
+
+    /** Material of the outer border plate: victory or defeat color. */
+    public Material duelHudBorderMaterial(boolean victory) {
+        return hudMaterial("border." + (victory ? "victory-material" : "defeat-material"),
+                victory ? Material.EMERALD_BLOCK : Material.REDSTONE_BLOCK);
+    }
+
+    /** Material of the inner solid background plate. */
+    public Material duelHudPanelMaterial() {
+        return hudMaterial("panel.material", Material.BLACK_CONCRETE);
+    }
+
+    /** Material of the header accent bar: victory or defeat color. */
+    public Material duelHudAccentMaterial(boolean victory) {
+        return hudMaterial("accent." + (victory ? "victory-material" : "defeat-material"),
+                victory ? Material.LIME_CONCRETE : Material.RED_CONCRETE);
+    }
+
+    /** Material of the dark progress bar track. */
+    public Material duelHudTrackMaterial() {
+        return hudMaterial("progress-bar.track-material", Material.GRAY_CONCRETE);
+    }
+
+    /** Material of the progress bar fill: victory or defeat color. */
+    public Material duelHudFillMaterial(boolean victory) {
+        return hudMaterial("progress-bar." + (victory ? "victory-fill-material" : "defeat-fill-material"),
+                victory ? Material.LIME_CONCRETE : Material.ORANGE_CONCRETE);
+    }
+
+    /** Material of the progress bar fill while a rank-up flashes. */
+    public Material duelHudHighlightMaterial() {
+        return hudMaterial("progress-bar.highlight-fill-material", Material.EMERALD_BLOCK);
+    }
+
+    private Material hudMaterial(String key, Material fallback) {
+        String path = "duels.results-screen.hud." + key;
+        String raw = config.getString(path);
+        if (raw == null || raw.isBlank()) {
+            return fallback;
         }
-        plugin.getLogger().warning("Invalid duels.results-screen.backdrop.argb value '" + raw + "'. Using 210,15,17,23.");
-        return (210 << 24) | (15 << 16) | (17 << 8) | 23;
+        Material material = Material.matchMaterial(raw.trim());
+        if (material == null || material.isAir() || !material.isBlock()) {
+            plugin.getLogger().warning("Invalid block material '" + raw + "' for " + path + ". Using " + fallback + ".");
+            return fallback;
+        }
+        return material;
     }
 
-    /** Number of spaces that make the width of the background card, clamped to 4-128. */
-    public int duelResultsBackgroundSpaces() {
-        return clamp(getInt("duels.results-screen.backdrop.spaces", 62), 4, 128);
+    public double duelHudBorderWidth() {
+        return hudDouble("border.width", 1.72, 0.2, 10.0);
     }
 
-    /** Horizontal scale of the background card, clamped to 0.1-10.0. */
-    public double duelResultsBackdropScaleX() {
-        double value = getDouble("duels.results-screen.backdrop.scale-x", 1.0);
-        return Double.isFinite(value) ? Math.max(0.1, Math.min(10.0, value)) : 1.0;
+    public double duelHudBorderHeight() {
+        return hudDouble("border.height", 1.08, 0.2, 10.0);
     }
 
-    /** Vertical scale of the background card, clamped to 0.5-50.0. */
-    public double duelResultsBackdropScaleY() {
-        double value = getDouble("duels.results-screen.backdrop.scale-y", 11.0);
-        return Double.isFinite(value) ? Math.max(0.5, Math.min(50.0, value)) : 11.0;
+    public double duelHudBorderDepth() {
+        return hudDouble("border.depth", 0.01, 0.001, 1.0);
     }
 
-    /** Text scale of one results-screen row (title, outcome, details, rank-change, progress, footer). */
-    public double duelResultsTextScale(String part, double fallback) {
-        double value = getDouble("duels.results-screen.text-scale." + part, fallback);
-        return Double.isFinite(value) ? Math.max(0.1, Math.min(10.0, value)) : fallback;
+    public double duelHudPanelWidth() {
+        return hudDouble("panel.width", 1.64, 0.1, 10.0);
+    }
+
+    public double duelHudPanelHeight() {
+        return hudDouble("panel.height", 1.00, 0.1, 10.0);
+    }
+
+    public double duelHudPanelDepth() {
+        return hudDouble("panel.depth", 0.01, 0.001, 1.0);
+    }
+
+    public double duelHudAccentWidth() {
+        return hudDouble("accent.width", 1.50, 0.1, 10.0);
+    }
+
+    public double duelHudAccentHeight() {
+        return hudDouble("accent.height", 0.025, 0.002, 1.0);
+    }
+
+    public double duelHudAccentDepth() {
+        return hudDouble("accent.depth", 0.01, 0.001, 1.0);
+    }
+
+    public double duelHudAccentY() {
+        return hudDouble("accent.y", 0.47, -5.0, 5.0);
+    }
+
+    public double duelHudEmblemScale() {
+        return hudDouble("emblem.scale", 0.18, 0.01, 2.0);
+    }
+
+    public double duelHudEmblemX() {
+        return hudDouble("emblem.x", -0.66, -5.0, 5.0);
+    }
+
+    public double duelHudEmblemY() {
+        return hudDouble("emblem.y", 0.045, -5.0, 5.0);
+    }
+
+    public double duelHudBarWidth() {
+        return hudDouble("progress-bar.width", 1.24, 0.1, 10.0);
+    }
+
+    public double duelHudBarHeight() {
+        return hudDouble("progress-bar.height", 0.09, 0.01, 2.0);
+    }
+
+    public double duelHudBarDepth() {
+        return hudDouble("progress-bar.depth", 0.01, 0.001, 1.0);
+    }
+
+    public double duelHudBarY() {
+        return hudDouble("progress-bar.y", -0.185, -5.0, 5.0);
+    }
+
+    /** Panel-local vertical or horizontal position from {@code hud.layout.<key>}. */
+    public double duelHudLayout(String key, double fallback) {
+        return hudDouble("layout." + key, fallback, -5.0, 5.0);
+    }
+
+    /** Text scale of one HUD label from {@code hud.text-scale.<part>}. */
+    public double duelHudTextScale(String part, double fallback) {
+        return hudDouble("text-scale." + part, fallback, 0.02, 5.0);
+    }
+
+    /** Sound of one HUD sound section, or {@code null} when the sound is turned off. */
+    public Sound duelHudSound(String section) {
+        String path = "duels.results-screen.hud.sounds." + section + ".sound";
+        String raw = config.getString(path);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        Sound sound = lookupSound(raw.trim());
+        if (sound == null) {
+            plugin.getLogger().warning("Unknown value '" + raw + "' for " + path + ". The sound is off.");
+        }
+        return sound;
+    }
+
+    public float duelHudSoundVolume(String section, float fallback) {
+        String path = "duels.results-screen.hud.sounds." + section + ".volume";
+        return finiteFloat(getDouble(path, fallback), fallback, 0.0, 1.0);
+    }
+
+    public float duelHudSoundPitch(String section, float fallback) {
+        String path = "duels.results-screen.hud.sounds." + section + ".pitch";
+        return finiteFloat(getDouble(path, fallback), fallback, 0.5, 2.0);
+    }
+
+    public float duelHudSoundStartPitch(String section, float fallback) {
+        String path = "duels.results-screen.hud.sounds." + section + ".start-pitch";
+        return finiteFloat(getDouble(path, fallback), fallback, 0.5, 2.0);
+    }
+
+    public float duelHudSoundEndPitch(String section, float fallback) {
+        String path = "duels.results-screen.hud.sounds." + section + ".end-pitch";
+        return finiteFloat(getDouble(path, fallback), fallback, 0.5, 2.0);
+    }
+
+    /** Ticks between two rising tick sounds while the bar fills, clamped to 1-20. */
+    public int duelHudTickInterval() {
+        return clamp(getInt("duels.results-screen.hud.sounds.tick.interval-ticks", 2), 1, 20);
+    }
+
+    private double hudDouble(String path, double fallback, double min, double max) {
+        double value = getDouble("duels.results-screen.hud." + path, fallback);
+        return Double.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
     }
 }

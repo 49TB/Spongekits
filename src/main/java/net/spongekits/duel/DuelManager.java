@@ -67,6 +67,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 
 /**
@@ -76,6 +77,10 @@ import java.util.logging.Level;
  * protection and disconnect or shutdown cleanup.
  */
 public final class DuelManager implements Listener {
+
+    /** Simulated ELO changes shown by the admin results HUD test command. */
+    private static final int TEST_WIN_DELTA = 24;
+    private static final int TEST_LOSE_DELTA = -22;
 
     private final Plugin plugin;
     private final PluginConfig config;
@@ -95,6 +100,8 @@ public final class DuelManager implements Listener {
     private final Map<UUID, Map<UUID, Long>> requestCooldowns = new HashMap<>();
     /** Original locations of players who disconnected during a duel and return on their next join. */
     private final Map<UUID, Location> pendingReturns = new HashMap<>();
+    /** Active admin test HUDs keyed by the admin's UUID. */
+    private final Map<UUID, DuelResultsScreen> testScreens = new HashMap<>();
     private BukkitTask requestCleanupTask;
 
     public DuelManager(Plugin plugin, PluginConfig config, ArenaManager arenaManager) {
@@ -387,6 +394,8 @@ public final class DuelManager implements Listener {
     }
 
     private void startPreparation(Player challenger, Player target, DuelSettings settings, DuelArena arena) {
+        stopTestScreen(challenger.getUniqueId());
+        stopTestScreen(target.getUniqueId());
         DuelSession session = new DuelSession(challenger.getUniqueId(), challenger.getName(),
                 target.getUniqueId(), target.getName(), clampSettings(settings), newToken(), arena.copy(),
                 challenger.getLocation(), target.getLocation());
@@ -823,6 +832,7 @@ public final class DuelManager implements Listener {
         }
         incomingRequests.clear();
         requestCooldowns.clear();
+        stopAllTestScreens();
         for (DuelSession session : new LinkedHashSet<>(sessions.values())) {
             emergencyCleanup(session);
         }
@@ -856,6 +866,9 @@ public final class DuelManager implements Listener {
             }
             try {
                 player.closeInventory();
+                if (session.isInventoryCleared()) {
+                    restoreSavedRoundInventory(session, id, player);
+                }
                 if (player.isDead()) {
                     player.spigot().respawn();
                 }
@@ -1087,13 +1100,22 @@ public final class DuelManager implements Listener {
         UUID loserId = loser.getUniqueId();
         session.addWin(winnerId);
         session.setMatchResult(winnerId, loserId, loserLocation);
+        // Save both inventories and cursor stacks right before a possible intermission clear.
+        captureEndOfRoundInventory(session, winner, loser);
+        boolean matchWon = session.winsOf(winnerId) >= session.settings().firstTo();
+        if (!matchWon) {
+            // The 3-second intermission starts now: neither player holds items until the next round.
+            session.setInventoryCleared(true);
+            clearRoundInventory(winner);
+            clearRoundInventory(loser);
+        }
         for (UUID id : List.of(session.player1(), session.player2())) {
             Player participant = Bukkit.getPlayer(id);
             if (participant != null) {
                 config.send(participant, "duels.messages.round-over", roundResolvers(session, id));
             }
         }
-        if (session.winsOf(winnerId) >= session.settings().firstTo()) {
+        if (matchWon) {
             beginMatchEnd(session);
             return;
         }
@@ -1166,28 +1188,83 @@ public final class DuelManager implements Listener {
             return;
         }
         applyBetweenRoundInventory(session);
+        session.setInventoryCleared(false);
         session.setRound(session.round() + 1);
         startCountdown(session);
     }
 
+    /** Saves both players' full inventories and cursor stacks right before the round ends. */
+    private void captureEndOfRoundInventory(DuelSession session, Player first, Player second) {
+        capturePlayerInventory(session, session.player1(), first);
+        capturePlayerInventory(session, session.player2(), second);
+    }
+
+    private void capturePlayerInventory(DuelSession session, UUID playerId, Player player) {
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        session.setEndOfRoundSnapshot(playerId, cloneItemArray(player.getInventory().getContents()));
+        ItemStack cursor = player.getItemOnCursor();
+        session.setEndCursor(playerId, cursor == null || cursor.getType().isAir() ? null : cursor.clone());
+    }
+
+    /** Clears main storage, hotbar, armor, offhand and cursor so nobody holds items in the intermission. */
+    private void clearRoundInventory(Player player) {
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        // Clear the cursor first so closing an open inventory cannot return or drop the saved stack.
+        player.setItemOnCursor(null);
+        player.closeInventory();
+        player.getInventory().clear();
+    }
+
+    /** Gives a saved cursor stack back after an inventory restore; overflow drops at the player. */
+    private void restoreCursorItem(Player player, ItemStack cursor) {
+        if (player == null || cursor == null || cursor.getType().isAir()) {
+            return;
+        }
+        for (ItemStack leftover : player.getInventory().addItem(cursor.clone()).values()) {
+            if (leftover == null || leftover.getType().isAir()) {
+                continue;
+            }
+            Item dropped = player.getWorld().dropItem(player.getLocation(), leftover);
+            if (dropped != null) {
+                dropped.setPickupDelay(10);
+            }
+        }
+    }
+
     /**
-     * Inventory matrix between rounds: ReKit ON restores both players to their
-     * initial snapshot (whatever Keep Inventory is); ReKit OFF keeps the
-     * remaining items and durability of the round.
+     * Inventory matrix at the start of the next round: ReKit ON refills both players with their
+     * cloned initialSnapshot; ReKit OFF restores the endOfRoundSnapshot saved right before the
+     * intermission clear, so remaining items and durability carry over cleanly.
      */
     private void applyBetweenRoundInventory(DuelSession session) {
         for (UUID id : List.of(session.player1(), session.player2())) {
-            Player player = Bukkit.getPlayer(id);
-            ItemStack[] initial = session.initialSnapshot(id);
-            if (session.settings().rekit()) {
-                if (player != null) {
-                    restoreInventory(player, initial);
-                }
-                session.setRoundStartSnapshot(id, cloneItemArray(initial));
-            } else if (player != null) {
-                session.setRoundStartSnapshot(id, cloneItemArray(player.getInventory().getContents()));
+            refillBetweenRounds(session, id, Bukkit.getPlayer(id));
+        }
+    }
+
+    /** Restores one participant's next-round inventory: initialSnapshot (ReKit) or endOfRoundSnapshot. */
+    private void refillBetweenRounds(DuelSession session, UUID playerId, Player player) {
+        boolean rekit = session.settings().rekit();
+        ItemStack[] next = rekit ? session.initialSnapshot(playerId) : session.endOfRoundSnapshot(playerId);
+        if (next == null) {
+            next = session.roundStartSnapshot(playerId);
+        }
+        if (next == null) {
+            next = session.initialSnapshot(playerId);
+        }
+        if (player != null && next != null) {
+            restoreInventory(player, next);
+            if (!rekit) {
+                restoreCursorItem(player, session.endCursor(playerId));
             }
         }
+        session.setRoundStartSnapshot(playerId, cloneItemArray(next));
+        session.setEndOfRoundSnapshot(playerId, null);
+        session.setEndCursor(playerId, null);
     }
 
     private void restoreInventory(Player player, ItemStack[] snapshot) {
@@ -1195,6 +1272,8 @@ public final class DuelManager implements Listener {
             return;
         }
         ItemStack[] copy = cloneItemArray(snapshot);
+        // Drop any carried stack before replacing the whole inventory so it cannot duplicate or leak.
+        player.setItemOnCursor(null);
         player.closeInventory();
         player.getInventory().clear();
         int size = player.getInventory().getSize();
@@ -1291,6 +1370,8 @@ public final class DuelManager implements Listener {
         UUID winnerId = session.matchWinner();
         UUID loserId = session.matchLoser();
         if (winnerId != null && loserId != null) {
+            stopTestScreen(winnerId);
+            stopTestScreen(loserId);
             Player winner = Bukkit.getPlayer(winnerId);
             if (winner != null && winner.isOnline()) {
                 screen.addViewer(winner, true, change.winner(), change.applied(), session.nameOf(loserId),
@@ -1310,6 +1391,77 @@ public final class DuelManager implements Listener {
         }
         session.setResultsScreen(screen);
         screen.start();
+    }
+
+    // ------------------------------------------------------------------ admin test HUD
+
+    /**
+     * Shows the camera-locked 2D results HUD preview to an admin using their real current ELO
+     * and rank with a simulated +24 ELO (win) or -22 ELO (lose) change. Saved stats are never
+     * changed. A previous preview of the same admin is removed first.
+     *
+     * @return {@code true} when the preview HUD was spawned
+     */
+    public boolean showTestHud(Player player, boolean win) {
+        if (player == null || !player.isOnline() || statsService == null) {
+            return false;
+        }
+        UUID playerId = player.getUniqueId();
+        DuelSession active = sessions.get(playerId);
+        if (active != null && active.isActive()) {
+            return false;
+        }
+        stopTestScreen(playerId);
+        int currentElo = statsService.elo(playerId);
+        int minElo = config.duelMinElo();
+        int newElo = win
+                ? currentElo + TEST_WIN_DELTA
+                : Math.max(Math.min(currentElo, minElo), currentElo + TEST_LOSE_DELTA);
+        int oldIndex = statsService.tierIndex(currentElo);
+        int newIndex = statsService.tierIndex(newElo);
+        RankTier oldTier = statsService.tier(currentElo);
+        RankTier newTier = statsService.tier(newElo);
+        DuelStatsService.EloSide side = new DuelStatsService.EloSide(currentElo, newElo, oldTier, newTier,
+                oldIndex, newIndex);
+        DuelStatsService.DuelSnapshot snapshot = statsService.snapshot(playerId, player.getName());
+        String opponent = config.string("duels.admin.test-opponent", "Test Opponent");
+        if (opponent == null || opponent.isBlank()) {
+            opponent = "Test Opponent";
+        }
+        AtomicReference<DuelResultsScreen> reference = new AtomicReference<>();
+        DuelResultsScreen screen = new DuelResultsScreen(plugin, config, statsService, null, () -> {
+            DuelResultsScreen current = reference.get();
+            if (current != null) {
+                testScreens.remove(playerId, current);
+            }
+        });
+        reference.set(screen);
+        boolean added = screen.addViewer(player, win, side, true, opponent,
+                win ? 1 : 0, win ? 0 : 1, snapshot);
+        if (!added || !screen.hasCards()) {
+            screen.remove();
+            return false;
+        }
+        testScreens.put(playerId, screen);
+        screen.start(Math.max(1, config.duelResultsSeconds()));
+        return true;
+    }
+
+    private void stopTestScreen(UUID playerId) {
+        DuelResultsScreen screen = testScreens.remove(playerId);
+        if (screen != null) {
+            screen.remove();
+        }
+    }
+
+    private void stopAllTestScreens() {
+        if (testScreens.isEmpty()) {
+            return;
+        }
+        for (DuelResultsScreen screen : new ArrayList<>(testScreens.values())) {
+            screen.remove();
+        }
+        testScreens.clear();
     }
 
     /** Finishes the match once both the arena restore and the results screen have ended. */
@@ -1354,6 +1506,7 @@ public final class DuelManager implements Listener {
         }
         try {
             session.cancelTask();
+            stopResultsScreen(session);
             DuelSettings settings = session.settings();
             UUID winnerId = session.matchWinner();
             UUID loserId = session.matchLoser();
@@ -1376,8 +1529,14 @@ public final class DuelManager implements Listener {
     /** Applies the Keep Inventory x ReKit matrix to the winner and the loser. */
     private void applyMatchEndInventory(DuelSession session, DuelSettings settings, UUID winnerId, UUID loserId,
                                         Player winner, Player loser, Player quitter) {
-        if (winner != null && settings.rekit()) {
-            restoreInventory(winner, session.initialSnapshot(winnerId));
+        boolean cleared = session.isInventoryCleared();
+        if (winner != null) {
+            if (settings.rekit()) {
+                restoreInventory(winner, session.initialSnapshot(winnerId));
+            } else if (cleared) {
+                // A forfeit during the intermission: give the saved end-of-round items back.
+                restoreSavedRoundInventory(session, winnerId, winner);
+            }
         }
         if (loser == null) {
             return;
@@ -1385,12 +1544,20 @@ public final class DuelManager implements Listener {
         if (settings.keepInventory()) {
             if (settings.rekit()) {
                 restoreInventory(loser, session.initialSnapshot(loserId));
+            } else if (cleared) {
+                restoreSavedRoundInventory(session, loserId, loser);
             }
             return;
         }
-        ItemStack[] dropSource = settings.rekit()
-                ? session.initialSnapshot(loserId)
-                : cloneItemArray(loser.getInventory().getContents());
+        ItemStack[] savedRound = session.endOfRoundSnapshot(loserId);
+        ItemStack[] dropSource;
+        if (settings.rekit()) {
+            dropSource = session.initialSnapshot(loserId);
+        } else if (cleared && savedRound != null) {
+            dropSource = savedRound;
+        } else {
+            dropSource = cloneItemArray(loser.getInventory().getContents());
+        }
         List<ItemStack> drops = new ArrayList<>();
         if (dropSource != null) {
             for (ItemStack stack : dropSource) {
@@ -1399,6 +1566,12 @@ public final class DuelManager implements Listener {
                 }
             }
         }
+        // Carried cursor stack: saved with the round snapshot when cleared, otherwise live.
+        ItemStack cursorStack = cleared && !settings.rekit() ? session.endCursor(loserId) : loser.getItemOnCursor();
+        if (cursorStack != null && !cursorStack.getType().isAir()) {
+            drops.add(cursorStack.clone());
+        }
+        loser.setItemOnCursor(null);
         loser.getInventory().clear();
         boolean disconnected = quitter != null && quitter.getUniqueId().equals(loserId);
         Location dropLocation = disconnected ? session.spawnFor(loserId) : session.matchLoserLocation();
@@ -1406,6 +1579,16 @@ public final class DuelManager implements Listener {
             dropLocation = session.spawnFor(loserId);
         }
         dropItems(dropLocation, drops);
+    }
+
+    /** Restores an inventory saved right before the intermission clear, including the cursor stack. */
+    private void restoreSavedRoundInventory(DuelSession session, UUID playerId, Player player) {
+        ItemStack[] saved = session.endOfRoundSnapshot(playerId);
+        if (saved == null) {
+            return;
+        }
+        restoreInventory(player, saved);
+        restoreCursorItem(player, session.endCursor(playerId));
     }
 
     /** Returns one participant home; a failure for one player never blocks the other player. */
@@ -1476,6 +1659,7 @@ public final class DuelManager implements Listener {
     public void onPlayerQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         UUID playerId = player.getUniqueId();
+        stopTestScreen(playerId);
         removePendingRequestsFor(playerId);
         DuelSession session = sessions.get(playerId);
         if (session == null || !session.isActive()) {
@@ -1593,6 +1777,16 @@ public final class DuelManager implements Listener {
         return session != null && session.state() == DuelState.PREPARING;
     }
 
+    /** Drops and pickups stay blocked during preparation and the 3-second intermission. */
+    private boolean isInventoryLocked(UUID playerId) {
+        DuelSession session = sessions.get(playerId);
+        if (session == null) {
+            return false;
+        }
+        DuelState state = session.state();
+        return state == DuelState.PREPARING || state == DuelState.ROUND_PAUSE;
+    }
+
     /**
      * Preparation inventory rules: players may click, drag and sort items inside their own
      * inventory view (hotbar and main storage), while every click in an external container and
@@ -1670,14 +1864,14 @@ public final class DuelManager implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onLockedDrop(PlayerDropItemEvent event) {
-        if (isPreparing(event.getPlayer().getUniqueId())) {
+        if (isInventoryLocked(event.getPlayer().getUniqueId())) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onLockedPickup(EntityPickupItemEvent event) {
-        if (event.getEntity() instanceof Player player && isPreparing(player.getUniqueId())) {
+        if (event.getEntity() instanceof Player player && isInventoryLocked(player.getUniqueId())) {
             event.setCancelled(true);
         }
     }

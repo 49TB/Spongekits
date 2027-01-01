@@ -151,8 +151,11 @@ help:
     usage: "/sponge leaderboard hologram summon|list|move|tphere|scale|remove"
     description: "Summon, move, scale, list and remove leaderboard holograms."
   duel:
-    usage: "/sponge duel <setpos1|setpos2|setspawn1|setspawn2|info|reload> [arena]"
-    description: "Set up duel arenas, show arena info and reload arenas.yml."
+    usage: "/sponge duel <setpos1|setpos2|setspawn1|setspawn2|info|reload|test> [arena]"
+    description: "Set up duel arenas, show arena info, reload arenas.yml and preview the results HUD."
+  admin:
+    usage: "/sponge admin test <win|lose>"
+    description: "Preview the camera-locked results HUD (victory or defeat) without a duel."
   reload:
     usage: "/sponge reload"
     description: "Reload config.yml, shop.yml, holograms.yml, mines.yml and arenas.yml."
@@ -909,38 +912,46 @@ duels:
     # When true, only completed duels with Keep Inventory ON change ELO and the duel record.
     require-keep-inventory: false
   # Ranked tiers, sorted by min-elo when loaded. Add, remove or rename tiers freely.
-  # display is parsed with MiniMessage (legacy color codes also work); icon is shown in
-  # front of the rank on the results screen and in /duel stats.
+  # display is parsed with MiniMessage (legacy color codes also work); icon is a text
+  # glyph shown in messages and /duel stats; item is the ItemDisplay icon shown on the
+  # results HUD rank emblem (any item material, e.g. IRON_INGOT, GOLD_INGOT, DIAMOND).
   ranks:
     tiers:
       bronze:
         min-elo: 0
         display: "<#CD7F32>Bronze"
         icon: "●"
+        item: COPPER_INGOT
       silver:
         min-elo: 1000
         display: "<gray>Silver"
         icon: "●"
+        item: IRON_INGOT
       gold:
         min-elo: 1200
         display: "<gold>Gold"
         icon: "★"
+        item: GOLD_INGOT
       platinum:
         min-elo: 1400
         display: "<aqua>Platinum"
         icon: "★"
+        item: NETHERITE_INGOT
       diamond:
         min-elo: 1600
         display: "<#4EE2EC>Diamond"
         icon: "◆"
+        item: DIAMOND
       master:
         min-elo: 1900
         display: "<light_purple>Master"
         icon: "◆"
+        item: NETHER_STAR
       sponge_champion:
         min-elo: 2200
         display: "<gradient:#FCD05C:#FFE9AF><bold>Sponge Champion</bold></gradient>"
         icon: "✦"
+        item: SPONGE
   # /duel stats [player] output (no prefix). Placeholders: {player}, {rank}, {rank_icon},
   # {rank_id}, {elo}, {elo_raw}, {wins}, {losses}, {streak}, {best_streak}, {current_rank},
   # {next_rank}, {bar}, {percent}.
@@ -950,38 +961,120 @@ duels:
     record: "<#555555>| <gray>Wins: <green>{wins}</green> <dark_gray>|</dark_gray> <gray>Losses: <red>{losses}</red> <dark_gray>|</dark_gray> <gray>Win Streak: <white>{streak}</white> <dark_gray>|</dark_gray> <gray>Best: <white>{best_streak}</white></gray>"
     progress: "<#555555>| <gray>Progress: {current_rank} {bar} {next_rank} <white>({percent}%)</white></gray>"
     player-not-found: "<red>Player <white>{player}</white> was not found.</red>"
-  # 3D Display Entity results screen shown in front of each player when a match ends.
-  # Every viewer gets their own TextDisplay entities (dark backdrop card, FIXED billboard)
-  # that are shown only to them. All texts are editable below.
+  # Camera-locked 2D results HUD shown in front of each player when a match ends and by
+  # /sponge admin test <win|lose>. The flat, solid panel is built from BlockDisplay and
+  # ItemDisplay geometry pinned directly in front of the viewer's eye every tick, so it
+  # stays centered on the crosshair while they look around. TextDisplay entities are
+  # used only for the text labels. Every material, size, position, sound and text of
+  # the HUD is editable below.
   results-screen:
-    # Seconds the screen stays visible before both players are teleported home. 0 turns it off.
+    # Seconds the HUD stays visible before both players are teleported home. 0 turns it off.
     duration-seconds: 5
-    # Distance in blocks in front of each player at eye height.
-    distance: 3.0
-    # Ticks the progress bar animates from the old ELO to the new ELO (30 ticks = 1.5 s).
+    # Distance in blocks in front of the viewer's eye (2.2 keeps the panel centered on screen).
+    distance: 2.2
+    # Ticks the physical progress bar animates from the old ELO progress to the new ELO
+    # progress (30 ticks = 1.5 s). A rank-up fills to 100%, flashes and then fills the new rank.
     animation-ticks: 30
-    # Overall size multiplier of the whole card.
+    # Overall size multiplier of the whole HUD panel and its text.
     scale: 1.0
-    backdrop:
-      # Dark card color as alpha,red,green,blue (default: 210,15,17,23).
-      argb: "210,15,17,23"
-      # Width of the card: number of spaces in its single line (4 pixels each).
-      spaces: 62
-      scale-x: 1.0
-      scale-y: 11.0
-    # Text sizes of the rows relative to the card.
-    text-scale:
-      title: 0.85
-      outcome: 1.65
-      details: 1.0
-      rank-change: 0.8
-      progress: 0.75
-      footer: 0.75
-    # Screen texts. Placeholders: {player}, {opponent}, {rank}, {rank_icon}, {rank_id},
-    # {old_rank}, {old_rank_icon}, {new_rank}, {new_rank_icon}, {elo}, {elo_raw}, {old_elo},
-    # {new_elo}, {delta} (+24 or -22), {delta_amount}, {current_rank}, {next_rank}, {left_rank},
-    # {right_rank}, {bar}, {percent}, {score}, {own_score}, {opponent_score}, {wins},
-    # {losses}, {streak}, {best_streak}.
+    hud:
+      # Outer solid opaque border frame plate (BlockDisplay).
+      border:
+        width: 1.72
+        height: 1.08
+        depth: 0.01
+        victory-material: EMERALD_BLOCK
+        defeat-material: REDSTONE_BLOCK
+      # Solid opaque inner background plate (BlockDisplay), layered 0.004 in front.
+      panel:
+        width: 1.64
+        height: 1.00
+        depth: 0.01
+        material: BLACK_CONCRETE
+      # Sleek horizontal header accent bar near the top of the panel (BlockDisplay).
+      accent:
+        width: 1.50
+        height: 0.025
+        depth: 0.01
+        y: 0.47
+        victory-material: LIME_CONCRETE
+        defeat-material: RED_CONCRETE
+      # Flat rank emblem (ItemDisplay, GUI transform). The shown item comes from
+      # duels.ranks.tiers.<tier>.item for the player's current rank.
+      emblem:
+        scale: 0.18
+        x: -0.66
+        y: 0.045
+      # Physical animated progress bar: a solid dark track BlockDisplay and a bright
+      # fill BlockDisplay anchored to the left edge of the track.
+      progress-bar:
+        width: 1.24
+        height: 0.09
+        depth: 0.01
+        y: -0.185
+        track-material: GRAY_CONCRETE
+        victory-fill-material: LIME_CONCRETE
+        defeat-fill-material: ORANGE_CONCRETE
+        highlight-fill-material: EMERALD_BLOCK
+      # Panel-local positions (center = 0, top = +0.5) of the HUD text labels. rank-x
+      # moves the rank and ELO line right to leave room for the emblem on its left.
+      layout:
+        title-y: 0.40
+        outcome-y: 0.245
+        rank-x: 0.08
+        rank-y: 0.045
+        rank-change-y: -0.07
+        labels-y: -0.285
+        footer-y: -0.425
+      # TextDisplay size of each label relative to the panel.
+      text-scale:
+        title: 0.36
+        outcome: 0.80
+        rank: 0.34
+        rank-change: 0.28
+        labels: 0.30
+        footer: 0.21
+      # Sounds played to the viewer. Set "sound" to "" to turn a sound off.
+      sounds:
+        # Subtle rising ticks while the progress bar fills.
+        tick:
+          sound: BLOCK_NOTE_BLOCK_HAT
+          volume: 0.35
+          start-pitch: 0.8
+          end-pitch: 1.4
+          interval-ticks: 2
+        victory:
+          sound: ENTITY_PLAYER_LEVELUP
+          volume: 0.8
+          pitch: 1.1
+        rank-up:
+          sound: ENTITY_PLAYER_LEVELUP
+          volume: 1.0
+          pitch: 1.2
+        defeat:
+          sound: ""
+          volume: 0.6
+          pitch: 0.9
+      # HUD text labels. Placeholders: {player}, {opponent}, {rank}, {rank_icon}, {rank_id},
+      # {old_rank}, {old_rank_icon}, {new_rank}, {new_rank_icon}, {elo}, {elo_raw}, {old_elo},
+      # {new_elo}, {delta} (+24 or -22), {delta_amount}, {delta_text} (colored delta),
+      # {current_rank}, {next_rank}, {left_rank}, {right_rank}, {score}, {own_score},
+      # {opponent_score}, {wins}, {losses}, {streak}, {best_streak}.
+      texts:
+        title: "<gray><bold>MATCH RESULTS</bold></gray>"
+        victory: "<green><bold>VICTORY</bold></green>"
+        defeat: "<red><bold>DEFEAT</bold></red>"
+        rank-line: "{rank} <dark_gray>•</dark_gray> <white>{elo} ELO</white> <dark_gray>(</dark_gray>{delta_text}<dark_gray>)</dark_gray>"
+        delta-gain: "<green><bold>{delta}</bold></green>"
+        delta-loss: "<red><bold>{delta}</bold></red>"
+        delta-none: "<gray>0</gray>"
+        rank-up: "<gradient:#FCD05C:#FFE9AF><bold>RANK UP!</bold></gradient> <gray>{old_rank} <dark_gray>→</dark_gray></gray> {new_rank}"
+        rank-down: "<red><bold>RANK DOWN</bold></red> <gray>{old_rank} <dark_gray>→</dark_gray></gray> {new_rank}"
+        progress-left: "{left_rank}"
+        progress-right: "{right_rank}"
+        max-rank: "<gold><bold>MAX</bold></gold>"
+        footer: "<gray>Score <white>{score}</white> <dark_gray>|</dark_gray> <gray>Wins <white>{wins}</white> <dark_gray>|</dark_gray> <gray>Losses <white>{losses}</white> <dark_gray>|</dark_gray> <gray>Streak <white>{streak}</white>"
+    # Text progress bar segments used by /duel stats (Unicode characters, not the HUD bar).
     progress-bar:
       length: 10
       filled-char: "█"
@@ -990,18 +1083,6 @@ duels:
       filled-style: "<gradient:#FCD05C:#FFE9AF><bold>{segments}</bold></gradient>"
       empty-style: "<dark_gray>{segments}</dark_gray>"
       highlight-style: "<gradient:#7CFC00:#FCD05C><bold>{segments}</bold></gradient>"
-    title: "<gray><bold>MATCH RESULTS</bold></gray>"
-    victory: "<green><bold>VICTORY</bold></green>"
-    defeat: "<red><bold>DEFEAT</bold></red>"
-    rank-line: "{rank_icon} {rank} <dark_gray>•</dark_gray> <white>{elo} ELO</white>"
-    delta-gain: "<green><bold>{delta} ELO</bold></green>"
-    delta-loss: "<red><bold>{delta} ELO</bold></red>"
-    delta-none: "<gray>No ELO change</gray>"
-    rank-up: "<gradient:#FCD05C:#FFE9AF><bold>RANK UP!</bold></gradient> <gray>{old_rank} <dark_gray>→</dark_gray></gray> {new_rank}"
-    rank-down: "<red><bold>RANK DOWN</bold></red> <gray>{old_rank} <dark_gray>→</dark_gray></gray> {new_rank}"
-    progress-line: "{current_rank}  {bar}  {next_rank}"
-    max-rank: "<gold><bold>MAX</bold></gold>"
-    footer: "<gray>Final score: <white>{score}</white> <dark_gray>|</dark_gray> <gray>Wins: <white>{wins}</white> <dark_gray>|</dark_gray> <gray>Losses: <white>{losses}</white> <dark_gray>|</dark_gray> <gray>Streak: <white>{streak}</white></gray>"
   # Paper 1.21.11 dialog opened by clicking the CLOCK item in the duel menu.
   # The slider uses min-first-to, max-first-to and step 1.
   # slider-label-format: first %s is the slider label, second %s is the value.
@@ -1181,6 +1262,14 @@ duels:
       - "<#555555>| <white>/duel admin setspawn2 [arena]</white> <dark_gray>-</dark_gray> <gray>Set spawn 2 including your yaw and pitch.</gray>"
       - "<#555555>| <white>/duel admin info [arena]</white> <dark_gray>-</dark_gray> <gray>Show the arena coordinates and validation status.</gray>"
       - "<#555555>| <white>/duel admin reload</white> <dark_gray>-</dark_gray> <gray>Reload arenas.yml.</gray>"
+      - "<#555555>| <white>/duel admin test <win|lose></white> <dark_gray>-</dark_gray> <gray>Preview the camera-locked results HUD.</gray>"
+      - "<#555555>| <white>/sponge admin test <win|lose></white> <dark_gray>-</dark_gray> <gray>Same results HUD preview under /sponge.</gray>"
+    # Text label used as the opponent name in the admin results HUD preview.
+    test-opponent: "Test Opponent"
+    test-usage: "<red>Usage: <white>/sponge admin test <win|lose></white> (also <white>/duel admin test <win|lose></white>).</red>"
+    test-win: "<green>Showing the victory results HUD preview.</green>"
+    test-lose: "<red>Showing the defeat results HUD preview.</red>"
+    test-unavailable: "<red>The results HUD preview could not be shown right now.</red>"
     invalid-name: "<red><white>{input}</white> is not a valid arena name. Use 1 to 32 letters, numbers, underscores or hyphens.</red>"
     pos1-set: "<green>Arena <white>{arena}</white> position 1 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>.</green>"
     pos2-set: "<green>Arena <white>{arena}</white> position 2 set to <white>{x}, {y}, {z}</white> in <white>{world}</white>.</green>"

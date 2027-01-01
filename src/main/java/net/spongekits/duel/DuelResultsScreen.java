@@ -8,10 +8,15 @@ import net.spongekits.util.Text;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Display;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Transformation;
@@ -24,32 +29,44 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Personal 3D results card for one finished duel, built from {@link TextDisplay}
- * entities with a {@link Display.Billboard#FIXED} billboard that is rotated to
- * face its viewer.
+ * Camera-locked 2D results HUD for one finished duel, or for the admin test command.
  *
- * <p>Every viewer gets their own entities. They are hidden by default
- * ({@code setVisibleByDefault(false)}) and shown only to that viewer with
- * {@code Player#showEntity}, so the two cards never overlap and other players
- * never see them. All spawned displays are registered in the session entity
- * tracker and removed when the screen ends, on disconnect and on plugin disable.</p>
+ * <p>Every viewer gets a flat, solid panel built from {@link BlockDisplay} plates
+ * (outer border, opaque inner background, header accent, progress bar track and
+ * fill) and one {@link ItemDisplay} rank emblem. {@link TextDisplay} entities are
+ * used only for the text labels and have a fully transparent background. The whole
+ * panel is pinned at {@code eyeLocation + eyeDirection * distance} and every entity
+ * is re-positioned and re-rotated every tick so the panel stays flat and centered
+ * on the viewer's crosshair while they move and look around. All display entities
+ * use {@code setTeleportDuration(1)} and a full-brightness override.</p>
+ *
+ * <p>Entities are hidden by default ({@code setVisibleByDefault(false)}), shown
+ * only to their viewer with {@code Player#showEntity} and hidden from every other
+ * online player with {@code Player#hideEntity}. Every spawned display is tagged
+ * with {@link #ENTITY_TAG} and tracked by the session (when present), so it is
+ * removed when the screen ends, on disconnect and on plugin disable.</p>
  */
 public final class DuelResultsScreen {
 
     /** Scoreboard tag of every display spawned by this class. */
     public static final String ENTITY_TAG = "spongekits_duel_results";
 
+    private static final String TEXTS = "duels.results-screen.hud.texts";
+
     /** Rendered height in blocks of one text line at scale 1 (10 px at 1/40 block per pixel). */
     private static final double LINE_HEIGHT = 0.25;
-    /** Small offset of the text rows toward the viewer so they sit in front of the card. */
-    private static final double CONTENT_DEPTH = 0.04;
-    private static final double TITLE_ROW = 1.08;
-    private static final double OUTCOME_ROW = 0.66;
-    private static final double DETAILS_ROW = 0.22;
-    private static final double DELTA_ROW = -0.10;
-    private static final double RANK_CHANGE_ROW = -0.40;
-    private static final double PROGRESS_ROW = -0.76;
-    private static final double FOOTER_ROW = -1.10;
+
+    /** Panel-local depth of each layer along local +Z (toward the viewer). */
+    private static final float LAYER_BORDER = 0.0f;
+    private static final float LAYER_PANEL = 0.004f;
+    private static final float LAYER_ACCENT = 0.008f;
+    private static final float LAYER_TRACK = 0.008f;
+    private static final float LAYER_FILL = 0.012f;
+    private static final float LAYER_EMBLEM = 0.012f;
+    private static final float LAYER_TEXT = 0.016f;
+
+    /** Maximum ticks the rank-up fill flashes before it resets to 0%. */
+    private static final int MAX_FLASH_TICKS = 5;
 
     private final Plugin plugin;
     private final PluginConfig config;
@@ -59,8 +76,15 @@ public final class DuelResultsScreen {
     private final List<Card> cards = new ArrayList<>();
     private BukkitTask task;
     private int elapsedTicks;
+    private int durationTicks;
+    private int animationTicks;
+    private boolean started;
     private boolean removed;
 
+    /**
+     * @param session the duel session whose entity tracker also owns the displays,
+     *                or {@code null} for the admin test HUD
+     */
     public DuelResultsScreen(Plugin plugin, PluginConfig config, DuelStatsService stats,
                              DuelSession session, Runnable onFinished) {
         this.plugin = plugin;
@@ -75,103 +99,167 @@ public final class DuelResultsScreen {
     }
 
     /**
-     * Spawns one viewer's personal results card in front of them at eye height.
+     * Spawns one viewer's personal camera-locked HUD and shows it only to them.
      *
      * @return {@code true} when at least one display was spawned for the viewer
      */
     public boolean addViewer(Player viewer, boolean winner, DuelStatsService.EloSide side, boolean eloApplied,
                              String opponentName, int ownScore, int opponentScore, DuelStatsService.DuelSnapshot snapshot) {
-        if (viewer == null || !viewer.isOnline()) {
-            return false;
-        }
-        Location eye = viewer.getEyeLocation();
-        World world = eye.getWorld();
-        if (world == null) {
+        if (viewer == null || !viewer.isOnline() || viewer.getWorld() == null || stats == null
+                || side == null || snapshot == null) {
             return false;
         }
         double overall = config.duelResultsScale();
-        float eyeYaw = eye.getYaw();
-        Vector forward = horizontalForward(eyeYaw);
-        Vector center = eye.toVector().add(forward.clone().multiply(config.duelResultsDistance()));
-        Vector towardViewer = forward.clone().multiply(-1.0);
-        float facingYaw = normalizeYaw(eyeYaw + 180.0f);
-        Card card = new Card(viewer.getUniqueId(), center, towardViewer);
+        Card card = new Card(viewer.getUniqueId());
+        card.winner = winner;
         card.side = side;
-        card.highlight = side.promoted();
+        card.promoted = side.promoted();
+        card.demoted = side.demoted();
         card.fromProgress = stats.progressAt(side.oldTierIndex(), side.oldElo());
         card.toProgress = stats.progressAt(side.newTierIndex(), side.newElo());
+        card.maxRank = config.component(TEXTS + ".max-rank");
         RankTier nextTier = stats.nextTier(side.newTierIndex());
-        card.nextRank = nextTier != null
-                ? Text.parse(nextTier.display())
-                : config.component("duels.results-screen.max-rank");
+        card.nextTier = nextTier;
+        card.nextRank = nextTier != null ? Text.parse(nextTier.display()) : card.maxRank;
 
         List<TagResolver> base = new ArrayList<>();
         addTextResolvers(base, viewer.getName(), opponentName, side, snapshot, ownScore, opponentScore);
-        card.baseResolvers = base;
+        base.add(Placeholder.component("current_rank", Text.parse(side.newTier().display())));
+        base.add(Placeholder.component("next_rank", card.nextRank));
+        String deltaKey = !eloApplied || side.delta() == 0
+                ? "delta-none"
+                : (side.delta() > 0 ? "delta-gain" : "delta-loss");
+        Component deltaText = config.component(TEXTS + "." + deltaKey, base.toArray(TagResolver[]::new));
+        base.add(Placeholder.component("delta_text", deltaText));
+        card.baseResolvers = List.copyOf(base);
 
-        // 1. Dark rectangular backdrop card: one line of spaces scaled into a solid panel.
-        int spaces = config.duelResultsBackgroundSpaces();
-        double bgScaleX = config.duelResultsBackdropScaleX() * overall;
-        double bgScaleY = config.duelResultsBackdropScaleY() * overall;
-        double bgHeight = LINE_HEIGHT * bgScaleY;
-        TextDisplay backdrop = spawn(world, center.clone().add(new Vector(0.0, -bgHeight / 2.0, 0.0)),
-                facingYaw, Component.text(" ".repeat(spaces)), bgScaleX, bgScaleY, viewer, card);
-        if (backdrop != null) {
-            backdrop.setLineWidth(Math.max(2000, spaces * 8));
-            backdrop.setBackgroundColor(Color.fromARGB(config.duelResultsBackgroundArgb()));
-            backdrop.setDefaultBackground(false);
+        Location at = anchor(viewer);
+        World world = at.getWorld();
+
+        // 1. Outer solid opaque border frame plate.
+        float borderW = (float) (config.duelHudBorderWidth() * overall);
+        float borderH = (float) (config.duelHudBorderHeight() * overall);
+        float borderD = (float) config.duelHudBorderDepth();
+        spawnBlock(world, at, viewer, card, config.duelHudBorderMaterial(winner),
+                plate(borderW, borderH, borderD, 0.0f, 0.0f, LAYER_BORDER));
+
+        // 2. Slightly smaller solid opaque inner background panel, layered in front.
+        float panelW = (float) (config.duelHudPanelWidth() * overall);
+        float panelH = (float) (config.duelHudPanelHeight() * overall);
+        float panelD = (float) config.duelHudPanelDepth();
+        spawnBlock(world, at, viewer, card, config.duelHudPanelMaterial(),
+                plate(panelW, panelH, panelD, 0.0f, 0.0f, LAYER_PANEL));
+
+        // 3. Sleek header accent bar near the top of the panel.
+        float accentW = (float) (config.duelHudAccentWidth() * overall);
+        float accentH = (float) (config.duelHudAccentHeight() * overall);
+        float accentD = (float) config.duelHudAccentDepth();
+        float accentY = (float) (config.duelHudAccentY() * overall);
+        spawnBlock(world, at, viewer, card, config.duelHudAccentMaterial(winner),
+                plate(accentW, accentH, accentD, 0.0f, accentY, LAYER_ACCENT));
+
+        // 4. Flat rank emblem ItemDisplay beside the rank and ELO readout.
+        float emblemX = (float) (config.duelHudEmblemX() * overall);
+        float emblemY = (float) (config.duelHudEmblemY() * overall);
+        float emblemScale = (float) (config.duelHudEmblemScale() * overall);
+        Material emblemItem = side.newTier().item() == null ? Material.PAPER : side.newTier().item();
+        card.emblemMaterial = emblemItem;
+        card.emblem = spawnItem(world, at, viewer, card, emblemItem, emblemX, emblemY, emblemScale);
+
+        // 5. Physical progress bar: dark track plate and a left-anchored solid fill plate.
+        card.barWidth = (float) (config.duelHudBarWidth() * overall);
+        card.barHeight = (float) (config.duelHudBarHeight() * overall);
+        card.barDepth = (float) config.duelHudBarDepth();
+        card.barY = (float) (config.duelHudBarY() * overall);
+        card.fillNormal = config.duelHudFillMaterial(winner);
+        card.fillHighlight = config.duelHudHighlightMaterial();
+        spawnBlock(world, at, viewer, card, config.duelHudTrackMaterial(),
+                plate(card.barWidth, card.barHeight, card.barDepth, 0.0f, card.barY, LAYER_TRACK));
+        card.fill = spawnBlock(world, at, viewer, card, card.fillNormal,
+                fillTransformation(card, card.fromProgress));
+        card.lastFraction = card.fromProgress;
+        card.lastFillMaterial = card.fillNormal;
+
+        // 6. Text labels: TextDisplay is used strictly for text, with no background.
+        float titleY = (float) (config.duelHudLayout("title-y", 0.40) * overall);
+        float outcomeY = (float) (config.duelHudLayout("outcome-y", 0.245) * overall);
+        float rankX = (float) (config.duelHudLayout("rank-x", 0.08) * overall);
+        float rankY = (float) (config.duelHudLayout("rank-y", 0.045) * overall);
+        float rankChangeY = (float) (config.duelHudLayout("rank-change-y", -0.07) * overall);
+        float labelsY = (float) (config.duelHudLayout("labels-y", -0.285) * overall);
+        float footerY = (float) (config.duelHudLayout("footer-y", -0.425) * overall);
+
+        float titleS = (float) (config.duelHudTextScale("title", 0.36) * overall);
+        float outcomeS = (float) (config.duelHudTextScale("outcome", 0.80) * overall);
+        float rankS = (float) (config.duelHudTextScale("rank", 0.34) * overall);
+        float rankChangeS = (float) (config.duelHudTextScale("rank-change", 0.28) * overall);
+        float labelsS = (float) (config.duelHudTextScale("labels", 0.30) * overall);
+        float footerS = (float) (config.duelHudTextScale("footer", 0.21) * overall);
+
+        String titlePath = TEXTS + ".title";
+        if (!config.string(titlePath).isBlank()) {
+            spawnText(world, at, viewer, card, config.component(titlePath), TextDisplay.TextAlignment.CENTER,
+                    0.0f, titleY, titleS, titleS);
+        }
+        String outcomePath = TEXTS + (winner ? ".victory" : ".defeat");
+        if (!config.string(outcomePath).isBlank()) {
+            spawnText(world, at, viewer, card, config.component(outcomePath), TextDisplay.TextAlignment.CENTER,
+                    0.0f, outcomeY, outcomeS, outcomeS);
+        }
+        String rankLinePath = TEXTS + ".rank-line";
+        if (!config.string(rankLinePath).isBlank()) {
+            spawnText(world, at, viewer, card,
+                    config.component(rankLinePath, card.baseResolvers.toArray(TagResolver[]::new)),
+                    TextDisplay.TextAlignment.CENTER, rankX, rankY, rankS, rankS);
+        }
+        if (card.promoted || card.demoted) {
+            String changePath = TEXTS + (card.promoted ? ".rank-up" : ".rank-down");
+            if (!config.string(changePath).isBlank()) {
+                spawnText(world, at, viewer, card,
+                        config.component(changePath, card.baseResolvers.toArray(TagResolver[]::new)),
+                        TextDisplay.TextAlignment.CENTER, 0.0f, rankChangeY, rankChangeS, rankChangeS);
+            }
+        }
+        float barHalf = card.barWidth / 2.0f;
+        if (!config.string(TEXTS + ".progress-left").isBlank()) {
+            card.leftLabel = spawnText(world, at, viewer, card, Component.empty(),
+                    TextDisplay.TextAlignment.LEFT, -barHalf, labelsY, labelsS, labelsS);
+        }
+        if (!config.string(TEXTS + ".progress-right").isBlank()) {
+            card.rightLabel = spawnText(world, at, viewer, card, Component.empty(),
+                    TextDisplay.TextAlignment.RIGHT, barHalf, labelsY, labelsS, labelsS);
+        }
+        String footerPath = TEXTS + ".footer";
+        if (!config.string(footerPath).isBlank()) {
+            spawnText(world, at, viewer, card,
+                    config.component(footerPath, card.baseResolvers.toArray(TagResolver[]::new)),
+                    TextDisplay.TextAlignment.CENTER, 0.0f, footerY, footerS, footerS);
         }
 
-        // 2. Header: MATCH RESULTS title and the VICTORY / DEFEAT outcome.
-        addRow(world, card, viewer, facingYaw, overall, TITLE_ROW, textScale("title", 0.85),
-                "duels.results-screen.title", base.toArray(TagResolver[]::new));
-        addRow(world, card, viewer, facingYaw, overall, OUTCOME_ROW, textScale("outcome", 1.65),
-                winner ? "duels.results-screen.victory" : "duels.results-screen.defeat",
-                base.toArray(TagResolver[]::new));
-
-        // 3. Player rank, current ELO and the green or red ELO delta.
-        addRow(world, card, viewer, facingYaw, overall, DETAILS_ROW, textScale("details", 1.0),
-                "duels.results-screen.rank-line", base.toArray(TagResolver[]::new));
-        int delta = side.delta();
-        String deltaKey = !eloApplied || delta == 0
-                ? "duels.results-screen.delta-none"
-                : (delta > 0 ? "duels.results-screen.delta-gain" : "duels.results-screen.delta-loss");
-        addRow(world, card, viewer, facingYaw, overall, DELTA_ROW, textScale("details", 1.0), deltaKey,
-                base.toArray(TagResolver[]::new));
-
-        // 4. Rank change line, shown only when the player was promoted or demoted.
-        if (side.promoted()) {
-            addRow(world, card, viewer, facingYaw, overall, RANK_CHANGE_ROW, textScale("rank-change", 0.8),
-                    "duels.results-screen.rank-up", base.toArray(TagResolver[]::new));
-        } else if (side.demoted()) {
-            addRow(world, card, viewer, facingYaw, overall, RANK_CHANGE_ROW, textScale("rank-change", 0.8),
-                    "duels.results-screen.rank-down", base.toArray(TagResolver[]::new));
-        }
-
-        // 5. Animated progress bar between the current tier and the next tier.
-        double progressScale = textScale("progress", 0.75);
-        Vector progressPos = rowOrigin(center, towardViewer, PROGRESS_ROW, progressScale, overall);
-        card.progressDisplay = spawn(world, progressPos, facingYaw, Component.empty(),
-                progressScale * overall, progressScale * overall, viewer, card);
-        updateProgress(card, card.fromProgress);
-
-        // 6. Footer: final score and the player's duel record.
-        addRow(world, card, viewer, facingYaw, overall, FOOTER_ROW, textScale("footer", 0.75),
-                "duels.results-screen.footer", base.toArray(TagResolver[]::new));
-
+        // Initial bar and rank labels before the first animation tick.
+        refreshLabels(card);
         cards.add(card);
         return true;
     }
 
-    /** Starts the progress bar animation and the facing refresh until the screen expires. */
+    /** Starts the animation and camera tracking using the configured duration. */
     public void start() {
+        start(config.duelResultsSeconds());
+    }
+
+    /** Starts the animation and camera tracking with an explicit duration in seconds. */
+    public void start(int durationSeconds) {
         if (removed || cards.isEmpty()) {
             remove();
             return;
         }
-        int durationTicks = Math.max(1, config.duelResultsSeconds() * 20);
-        int animationTicks = Math.max(1, Math.min(config.duelResultsAnimationTicks(), durationTicks));
-        task = Bukkit.getScheduler().runTaskTimer(plugin, () -> tick(durationTicks, animationTicks), 1L, 1L);
+        if (started) {
+            return;
+        }
+        started = true;
+        durationTicks = Math.max(1, Math.max(1, durationSeconds) * 20);
+        animationTicks = Math.max(1, Math.min(config.duelResultsAnimationTicks(), durationTicks));
+        task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
     /** Removes every display of this screen immediately without firing the finish callback. */
@@ -179,22 +267,18 @@ public final class DuelResultsScreen {
         cleanup();
     }
 
-    // ------------------------------------------------------------------ animation
+    // ------------------------------------------------------------------ per-tick tracking and animation
 
-    private void tick(int durationTicks, int animationTicks) {
+    private void tick() {
         elapsedTicks++;
         for (Card card : cards) {
-            double fraction;
-            if (elapsedTicks >= animationTicks) {
-                fraction = card.toProgress;
+            Player viewer = Bukkit.getPlayer(card.viewerId);
+            if (viewer != null && viewer.isOnline()) {
+                trackViewer(card, viewer);
+                animate(card, viewer);
             } else {
-                double t = elapsedTicks / (double) animationTicks;
-                double eased = 1.0 - Math.pow(1.0 - t, 3.0);
-                fraction = card.fromProgress + (card.toProgress - card.fromProgress) * eased;
-            }
-            updateProgress(card, fraction);
-            if (elapsedTicks % 2 == 0 || elapsedTicks >= animationTicks) {
-                aimCard(card, Bukkit.getPlayer(card.viewerId));
+                // Keep the bar and labels animating even when no live player object exists.
+                animate(card, null);
             }
         }
         if (elapsedTicks >= durationTicks) {
@@ -202,44 +286,194 @@ public final class DuelResultsScreen {
         }
     }
 
-    private void updateProgress(Card card, double fraction) {
-        if (card.progressDisplay == null || !card.progressDisplay.isValid()) {
+    /**
+     * Pins every display of one card at {@code eye + direction * distance} and rotates it
+     * with the viewer's yaw and pitch, so the panel is always flat and centered on screen.
+     */
+    private void trackViewer(Card card, Player viewer) {
+        Location eye = viewer.getEyeLocation();
+        World world = eye.getWorld();
+        if (world == null) {
             return;
         }
-        if (!Double.isNaN(card.lastFraction) && Math.abs(fraction - card.lastFraction) < 0.0001) {
-            return;
-        }
-        card.lastFraction = fraction;
-        List<TagResolver> resolvers = new ArrayList<>(card.baseResolvers);
-        resolvers.add(Placeholder.component("bar", DuelProgressBar.build(config, fraction, card.highlight)));
-        resolvers.add(Placeholder.unparsed("percent", Integer.toString((int) Math.round(fraction * 100.0))));
-        Component currentRank = Text.parse(card.side.newTier().display());
-        resolvers.add(Placeholder.component("current_rank", currentRank));
-        resolvers.add(Placeholder.component("left_rank", currentRank));
-        resolvers.add(Placeholder.component("next_rank", card.nextRank));
-        resolvers.add(Placeholder.component("right_rank", card.nextRank));
-        card.progressDisplay.text(config.component("duels.results-screen.progress-line",
-                resolvers.toArray(TagResolver[]::new)));
-    }
-
-    /** Turns every display of a card around the vertical axis so it faces its viewer. */
-    private void aimCard(Card card, Player viewer) {
-        if (viewer == null || !viewer.isOnline()) {
-            return;
-        }
-        Vector direction = viewer.getEyeLocation().toVector().subtract(card.center);
-        direction.setY(0.0);
+        Vector direction = eye.getDirection();
         if (direction.lengthSquared() < 1.0E-8) {
             return;
         }
-        Location helper = new Location(viewer.getWorld(), 0.0, 0.0, 0.0);
-        helper.setDirection(direction);
-        float yaw = helper.getYaw();
-        for (TextDisplay display : card.displays) {
+        direction.normalize();
+        Vector center = eye.toVector().add(direction.multiply(config.duelResultsDistance()));
+        Location location = new Location(world, center.getX(), center.getY(), center.getZ(),
+                normalizeYaw(eye.getYaw() + 180.0f), -eye.getPitch());
+        for (Display display : card.displays) {
             if (display != null && display.isValid()) {
-                display.setRotation(yaw, 0.0f);
+                display.teleport(location);
             }
         }
+    }
+
+    private void animate(Card card, Player viewer) {
+        int t = elapsedTicks;
+        if (t == 1 && viewer != null) {
+            if (card.winner) {
+                playHudSound(viewer, "victory", 0.8f, 1.1f);
+            } else {
+                playHudSound(viewer, "defeat", 0.6f, 0.9f);
+            }
+        }
+        double fraction;
+        Material material;
+        if (card.promoted) {
+            int phase1 = Math.max(1, (int) Math.round(animationTicks * 0.6));
+            int flash = 0;
+            int phase2 = 0;
+            if (phase1 < animationTicks) {
+                flash = Math.min(MAX_FLASH_TICKS, Math.max(0, animationTicks - phase1 - 1));
+                phase2 = animationTicks - phase1 - flash;
+            }
+            int phase2Start = phase1 + flash;
+            if (t <= phase1) {
+                double u = t / (double) phase1;
+                fraction = lerp(card.fromProgress, 1.0, easeOut(u));
+                material = card.fillNormal;
+                playTickSound(card, viewer, t, phase1);
+            } else if (t <= phase2Start) {
+                fraction = 1.0;
+                boolean flashOn = ((t - phase1) / 2) % 2 == 0;
+                material = flashOn ? card.fillHighlight : card.fillNormal;
+                if (!card.rankUpTriggered) {
+                    card.rankUpTriggered = true;
+                    if (viewer != null) {
+                        playHudSound(viewer, "rank-up", 1.0f, 1.2f);
+                    }
+                    setEmblem(card, card.side.newTier().item());
+                }
+            } else if (t <= animationTicks && phase2 > 0) {
+                int p = t - phase2Start;
+                double u = p / (double) phase2;
+                fraction = lerp(0.0, card.toProgress, easeOut(u));
+                material = card.fillNormal;
+                playTickSound(card, viewer, p, phase2);
+            } else {
+                fraction = card.toProgress;
+                material = card.fillNormal;
+            }
+        } else {
+            if (t <= animationTicks) {
+                double u = t / (double) animationTicks;
+                fraction = lerp(card.fromProgress, card.toProgress, easeOut(u));
+                if (Math.abs(card.fromProgress - card.toProgress) > 0.0001) {
+                    playTickSound(card, viewer, t, animationTicks);
+                }
+            } else {
+                fraction = card.toProgress;
+            }
+            material = card.fillNormal;
+        }
+        refreshLabels(card);
+        updateFill(card, fraction, material);
+    }
+
+    /** Updates the left and right rank labels for the current animation phase. */
+    private void refreshLabels(Card card) {
+        RankTier leftTier;
+        RankTier rightTier;
+        boolean rightMax;
+        if (card.promoted && elapsedTicks <= promotionResetTick(card)) {
+            leftTier = card.side.oldTier();
+            rightTier = card.side.newTier();
+            rightMax = false;
+        } else {
+            leftTier = card.side.newTier();
+            rightTier = card.nextTier;
+            rightMax = card.nextTier == null;
+        }
+        String leftKey = leftTier.id();
+        String rightKey = rightMax ? "max" : rightTier.id();
+        String key = leftKey + "|" + rightKey;
+        if (key.equals(card.lastLabelKey)) {
+            return;
+        }
+        card.lastLabelKey = key;
+        Component leftComp = Text.parse(leftTier.display());
+        Component rightComp = rightMax ? card.maxRank : Text.parse(rightTier.display());
+        List<TagResolver> resolvers = new ArrayList<>(card.baseResolvers);
+        resolvers.add(Placeholder.component("left_rank", leftComp));
+        resolvers.add(Placeholder.component("right_rank", rightComp));
+        TagResolver[] all = resolvers.toArray(TagResolver[]::new);
+        if (card.leftLabel != null && card.leftLabel.isValid()) {
+            card.leftLabel.text(config.component(TEXTS + ".progress-left", all));
+        }
+        if (card.rightLabel != null && card.rightLabel.isValid()) {
+            card.rightLabel.text(config.component(TEXTS + ".progress-right", all));
+        }
+    }
+
+    /** Tick up to which the old rank and the new rank are shown while filling to 100%. */
+    private int promotionResetTick(Card card) {
+        int phase1 = Math.max(1, (int) Math.round(animationTicks * 0.6));
+        int flash = phase1 < animationTicks
+                ? Math.min(MAX_FLASH_TICKS, Math.max(0, animationTicks - phase1 - 1))
+                : 0;
+        return phase1 + flash;
+    }
+
+    private void updateFill(Card card, double fraction, Material material) {
+        if (card.fill == null || !card.fill.isValid()) {
+            return;
+        }
+        double clamped = Double.isFinite(fraction) ? Math.max(0.0, Math.min(1.0, fraction)) : 0.0;
+        boolean fractionChanged = Double.isNaN(card.lastFraction) || Math.abs(clamped - card.lastFraction) >= 0.0005;
+        boolean materialChanged = card.lastFillMaterial != material;
+        if (!fractionChanged && !materialChanged) {
+            return;
+        }
+        card.lastFraction = clamped;
+        card.lastFillMaterial = material;
+        if (materialChanged || !card.fill.getBlock().equals(material.createBlockData())) {
+            card.fill.setBlock(material.createBlockData());
+        }
+        card.fill.setTransformation(fillTransformation(card, clamped));
+    }
+
+    private void setEmblem(Card card, Material material) {
+        if (card.emblem == null || !card.emblem.isValid() || material == null) {
+            return;
+        }
+        if (card.emblemMaterial == material) {
+            return;
+        }
+        card.emblemMaterial = material;
+        card.emblem.setItemStack(new ItemStack(material));
+    }
+
+    private void playTickSound(Card card, Player viewer, int step, int totalSteps) {
+        if (viewer == null) {
+            return;
+        }
+        int interval = config.duelHudTickInterval();
+        if (step % interval != 0) {
+            return;
+        }
+        Sound sound = config.duelHudSound("tick");
+        if (sound == null) {
+            return;
+        }
+        double u = Math.max(0.0, Math.min(1.0, step / (double) Math.max(1, totalSteps)));
+        float start = config.duelHudSoundStartPitch("tick", 0.8f);
+        float end = config.duelHudSoundEndPitch("tick", 1.4f);
+        float pitch = (float) (start + (end - start) * u);
+        float volume = config.duelHudSoundVolume("tick", 0.35f);
+        viewer.playSound(viewer.getEyeLocation(), sound, volume, pitch);
+    }
+
+    private void playHudSound(Player viewer, String section, float defaultVolume, float defaultPitch) {
+        Sound sound = config.duelHudSound(section);
+        if (sound == null) {
+            return;
+        }
+        float volume = config.duelHudSoundVolume(section, defaultVolume);
+        float pitch = config.duelHudSoundPitch(section, defaultPitch);
+        viewer.playSound(viewer.getEyeLocation(), sound, volume, pitch);
     }
 
     private void finishAndNotify() {
@@ -262,59 +496,132 @@ public final class DuelResultsScreen {
             task = null;
         }
         for (Card card : cards) {
-            for (TextDisplay display : card.displays) {
+            for (Display display : card.displays) {
                 if (display != null && display.isValid()) {
                     display.remove();
                 }
             }
+            card.displays.clear();
         }
         cards.clear();
-        session.removeResultEntities();
-    }
-
-    // ------------------------------------------------------------------ layout and spawning
-
-    private void addRow(World world, Card card, Player viewer, float facingYaw, double overall,
-                        double rowCenter, double scale, String path, TagResolver[] resolvers) {
-        if (config.string(path).isBlank()) {
-            return;
+        if (session != null) {
+            session.removeResultEntities();
         }
-        Component text = config.component(path, resolvers);
-        Vector position = rowOrigin(card.center, card.towardViewer, rowCenter, scale, overall);
-        spawn(world, position, facingYaw, text, scale * overall, scale * overall, viewer, card);
     }
 
-    private static Vector rowOrigin(Vector center, Vector towardViewer, double rowCenter, double scale, double overall) {
-        double halfHeight = LINE_HEIGHT * scale * overall / 2.0;
-        return center.clone()
-                .add(new Vector(0.0, rowCenter * overall - halfHeight, 0.0))
-                .add(towardViewer.clone().multiply(CONTENT_DEPTH));
+    // ------------------------------------------------------------------ spawning helpers
+
+    private Location anchor(Player viewer) {
+        Location eye = viewer.getEyeLocation();
+        Vector direction = eye.getDirection();
+        if (direction.lengthSquared() < 1.0E-8) {
+            direction = new Vector(0.0, 0.0, 1.0);
+        }
+        direction.normalize();
+        Vector center = eye.toVector().add(direction.multiply(config.duelResultsDistance()));
+        return new Location(eye.getWorld(), center.getX(), center.getY(), center.getZ(),
+                normalizeYaw(eye.getYaw() + 180.0f), -eye.getPitch());
     }
 
-    private TextDisplay spawn(World world, Vector position, float yaw, Component text, double scaleX, double scaleY,
-                              Player viewer, Card card) {
-        Location location = new Location(world, position.getX(), position.getY(), position.getZ(), yaw, 0.0f);
-        TextDisplay display = world.spawn(location, TextDisplay.class, entity -> {
-            entity.setPersistent(false);
-            entity.setVisibleByDefault(false);
-            entity.setBillboard(Display.Billboard.FIXED);
-            entity.setAlignment(TextDisplay.TextAlignment.CENTER);
+    private BlockDisplay spawnBlock(World world, Location at, Player viewer, Card card, Material material,
+                                    Transformation transformation) {
+        BlockDisplay display = world.spawn(at, BlockDisplay.class, entity -> {
+            configureDisplay(entity);
+            entity.setBlock(material.createBlockData());
+            entity.setTransformation(transformation);
+        });
+        register(viewer, card, display);
+        return display;
+    }
+
+    private ItemDisplay spawnItem(World world, Location at, Player viewer, Card card, Material material,
+                                  float x, float y, float scale) {
+        Transformation transformation = new Transformation(
+                new Vector3f(x, y, LAYER_EMBLEM),
+                new AxisAngle4f(0.0f, 0.0f, 0.0f, 1.0f),
+                new Vector3f(scale, scale, 1.0f),
+                new AxisAngle4f(0.0f, 0.0f, 0.0f, 1.0f));
+        ItemDisplay display = world.spawn(at, ItemDisplay.class, entity -> {
+            configureDisplay(entity);
+            entity.setItemStack(new ItemStack(material));
+            entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.GUI);
+            entity.setTransformation(transformation);
+        });
+        register(viewer, card, display);
+        return display;
+    }
+
+    private TextDisplay spawnText(World world, Location at, Player viewer, Card card, Component text,
+                                  TextDisplay.TextAlignment alignment, float x, float y, float scaleX, float scaleY) {
+        // TextDisplay pivot is the bottom center of the text, so shift it down by half a line.
+        Transformation transformation = new Transformation(
+                new Vector3f(x, y - (float) (LINE_HEIGHT * scaleY) / 2.0f, LAYER_TEXT),
+                new AxisAngle4f(0.0f, 0.0f, 0.0f, 1.0f),
+                new Vector3f(scaleX, scaleY, 1.0f),
+                new AxisAngle4f(0.0f, 0.0f, 0.0f, 1.0f));
+        TextDisplay display = world.spawn(at, TextDisplay.class, entity -> {
+            configureDisplay(entity);
+            entity.setAlignment(alignment);
             entity.setLineWidth(2000);
-            entity.setShadowed(false);
+            entity.setShadowed(true);
             entity.setSeeThrough(false);
             entity.setDefaultBackground(false);
-            entity.addScoreboardTag(ENTITY_TAG);
+            entity.setBackgroundColor(Color.fromARGB(0, 0, 0, 0));
+            entity.setTextOpacity((byte) -1);
             entity.text(text);
-            entity.setTransformation(new Transformation(
-                    new Vector3f(0.0f, 0.0f, 0.0f),
-                    new AxisAngle4f(0.0f, 0.0f, 0.0f, 1.0f),
-                    new Vector3f((float) scaleX, (float) scaleY, 1.0f),
-                    new AxisAngle4f(0.0f, 0.0f, 0.0f, 1.0f)));
+            entity.setTransformation(transformation);
         });
-        viewer.showEntity(plugin, display);
-        card.displays.add(display);
-        session.trackResultEntity(display);
+        register(viewer, card, display);
         return display;
+    }
+
+    private void configureDisplay(Display display) {
+        display.setPersistent(false);
+        display.setVisibleByDefault(false);
+        display.setBillboard(Display.Billboard.FIXED);
+        display.setBrightness(new Display.Brightness(15, 15));
+        display.setTeleportDuration(1);
+        display.setShadowRadius(0.0f);
+        display.addScoreboardTag(ENTITY_TAG);
+    }
+
+    private void register(Player viewer, Card card, Display display) {
+        card.displays.add(display);
+        viewer.showEntity(plugin, display);
+        for (Player other : Bukkit.getOnlinePlayers()) {
+            if (!other.getUniqueId().equals(viewer.getUniqueId())) {
+                other.hideEntity(plugin, display);
+            }
+        }
+        if (session != null) {
+            session.trackResultEntity(display);
+        }
+    }
+
+    /**
+     * Transformation of a flat block plate centered on panel-local {@code (x, y, z)}.
+     * The block display pivot is the bottom-north-west corner, so the scaled block is
+     * shifted by minus half of its size on every axis to center it.
+     */
+    private static Transformation plate(float width, float height, float depth, float x, float y, float z) {
+        return new Transformation(
+                new Vector3f(x - width / 2.0f, y - height / 2.0f, z - depth / 2.0f),
+                new AxisAngle4f(0.0f, 0.0f, 0.0f, 1.0f),
+                new Vector3f(width, height, depth),
+                new AxisAngle4f(0.0f, 0.0f, 0.0f, 1.0f));
+    }
+
+    /** Left-aligned fill plate: the left edge stays on the track's left edge while the width grows. */
+    private static Transformation fillTransformation(Card card, double fraction) {
+        double clamped = Double.isFinite(fraction) ? Math.max(0.0, Math.min(1.0, fraction)) : 0.0;
+        float fillWidth = (float) Math.max(0.0001, card.barWidth * clamped);
+        float left = -card.barWidth / 2.0f;
+        float bottom = card.barY - card.barHeight / 2.0f;
+        return new Transformation(
+                new Vector3f(left, bottom, LAYER_FILL - card.barDepth / 2.0f),
+                new AxisAngle4f(0.0f, 0.0f, 0.0f, 1.0f),
+                new Vector3f(fillWidth, card.barHeight, card.barDepth),
+                new AxisAngle4f(0.0f, 0.0f, 0.0f, 1.0f));
     }
 
     private void addTextResolvers(List<TagResolver> resolvers, String playerName, String opponentName,
@@ -349,14 +656,13 @@ public final class DuelResultsScreen {
         resolvers.add(Placeholder.unparsed("score", ownScore + " - " + opponentScore));
     }
 
-    private double textScale(String part, double fallback) {
-        double value = config.getDouble("duels.results-screen.text-scale." + part, fallback);
-        return Double.isFinite(value) ? Math.max(0.1, Math.min(10.0, value)) : fallback;
+    private static double lerp(double from, double to, double t) {
+        return from + (to - from) * t;
     }
 
-    private static Vector horizontalForward(float yaw) {
-        double radians = Math.toRadians(yaw);
-        return new Vector(-Math.sin(radians), 0.0, Math.cos(radians));
+    private static double easeOut(double t) {
+        double clamped = Math.max(0.0, Math.min(1.0, t));
+        return 1.0 - Math.pow(1.0 - clamped, 3.0);
     }
 
     private static float normalizeYaw(float yaw) {
@@ -376,22 +682,35 @@ public final class DuelResultsScreen {
 
     private static final class Card {
         private final UUID viewerId;
-        private final Vector center;
-        private final Vector towardViewer;
-        private final List<TextDisplay> displays = new ArrayList<>();
+        private final List<Display> displays = new ArrayList<>();
         private List<TagResolver> baseResolvers = List.of();
-        private TextDisplay progressDisplay;
         private DuelStatsService.EloSide side;
+        private boolean winner;
+        private boolean promoted;
+        private boolean demoted;
+        private RankTier nextTier;
         private Component nextRank = Component.empty();
+        private Component maxRank = Component.empty();
         private double fromProgress;
         private double toProgress;
+        private float barWidth;
+        private float barHeight;
+        private float barDepth;
+        private float barY;
+        private Material fillNormal = Material.LIME_CONCRETE;
+        private Material fillHighlight = Material.EMERALD_BLOCK;
+        private Material lastFillMaterial;
         private double lastFraction = Double.NaN;
-        private boolean highlight;
+        private String lastLabelKey = "";
+        private BlockDisplay fill;
+        private ItemDisplay emblem;
+        private Material emblemMaterial;
+        private TextDisplay leftLabel;
+        private TextDisplay rightLabel;
+        private boolean rankUpTriggered;
 
-        private Card(UUID viewerId, Vector center, Vector towardViewer) {
+        private Card(UUID viewerId) {
             this.viewerId = viewerId;
-            this.center = center;
-            this.towardViewer = towardViewer;
         }
     }
 }

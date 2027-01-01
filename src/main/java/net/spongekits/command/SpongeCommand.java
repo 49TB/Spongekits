@@ -108,6 +108,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             case "shop" -> handleShop(sender, args);
             case "mine" -> mineCommand.handle(sender, args);
             case "duel" -> handleDuel(sender, args);
+            case "admin" -> handleSpongeAdmin(sender, args);
             case "give" -> handleGive(sender, args);
             case "set" -> handleSet(sender, args);
             case "reload" -> handleReload(sender, args);
@@ -140,6 +141,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
                 options.add("pay");
             }
             if (sender.hasPermission(PERMISSION_ADMIN)) {
+                options.add("admin");
                 options.add("duel");
                 options.add("give");
                 options.add("mine");
@@ -159,6 +161,11 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         if (subcommand.equals("duel")) {
             return sender.hasPermission(PERMISSION_ADMIN)
                     ? duelCommand.tabCompleteAdmin(sender, Arrays.copyOfRange(args, 1, args.length))
+                    : List.of();
+        }
+        if (subcommand.equals("admin")) {
+            return sender.hasPermission(PERMISSION_ADMIN)
+                    ? duelCommand.tabCompleteSpongeAdmin(sender, args)
                     : List.of();
         }
         if (args.length == 2) {
@@ -504,6 +511,19 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
         duelCommand.handleAdmin(sender, Arrays.copyOfRange(args, 1, args.length));
     }
 
+    /** {@code /sponge admin test <win|lose>} (permission sponge.admin). */
+    private void handleSpongeAdmin(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(PERMISSION_ADMIN)) {
+            config.send(sender, "no-permission");
+            return;
+        }
+        if (args.length >= 2 && args[1].equalsIgnoreCase("test")) {
+            duelCommand.handleAdmin(sender, Arrays.copyOfRange(args, 1, args.length));
+            return;
+        }
+        config.send(sender, "duels.admin.test-usage");
+    }
+
     // ------------------------------------------------------------------ hologram subcommands
 
     private void handleHologram(CommandSender sender, String[] args) {
@@ -845,6 +865,7 @@ public final class SpongeCommand implements CommandExecutor, TabCompleter {
             sendHelpLine(sender, "set");
             sendHelpLine(sender, "mine");
             sendHelpLine(sender, "duel");
+            sendHelpLine(sender, "admin");
             sendHelpLine(sender, "hologram");
             sendHelpLine(sender, "reload");
         }
