@@ -6,11 +6,11 @@
 
     <groupId>net.spongekits</groupId>
     <artifactId>spongekits</artifactId>
-    <version>2.2.0</version>
+    <version>2.2.1</version>
     <packaging>jar</packaging>
 
     <name>SpongeKits</name>
-    <description>Standalone virtual and physical coin economy with an interactive bank GUI, configurable shop, Rank Info menu, stat leaderboards, customizable holograms, a lag-free mine regeneration system with per-mine permissions, a configurable duel system with arenas, snapshot restoration, Paper dialogs, persistent ELO ratings, ranked tiers, a camera-locked 2D BlockDisplay/ItemDisplay results HUD, a between-round inventory clear and refill, /sponge admin test win|lose, /duel stats, configurable messages and optional PlaceholderAPI placeholders.</description>
+    <description>Standalone virtual and physical coin economy with an interactive bank GUI, configurable shop, Rank Info menu, stat leaderboards, customizable holograms, a lag-free mine regeneration system with per-mine permissions, a configurable duel system with arenas, snapshot restoration, Paper dialogs, persistent ELO ratings, ranked tiers, a camera-locked 2D BlockDisplay/ItemDisplay results HUD with a top-center rank badge, bold uppercase rank title, large ELO number with delta and a left-anchored progress bar, a between-round inventory clear and refill, /sponge admin test win|lose, /duel stats, configurable messages and optional PlaceholderAPI placeholders.</description>
     <url>https://spongekits.net</url>
 
     <properties>

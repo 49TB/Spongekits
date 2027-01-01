@@ -970,110 +970,100 @@ duels:
   results-screen:
     # Seconds the HUD stays visible before both players are teleported home. 0 turns it off.
     duration-seconds: 5
-    # Distance in blocks in front of the viewer's eye (2.2 keeps the panel centered on screen).
-    distance: 2.2
+    # Distance in blocks in front of the viewer's eye. 1.35 makes the card large and crisp.
+    distance: 1.35
     # Ticks the physical progress bar animates from the old ELO progress to the new ELO
     # progress (30 ticks = 1.5 s). A rank-up fills to 100%, flashes and then fills the new rank.
     animation-ticks: 30
-    # Overall size multiplier of the whole HUD panel and its text.
+    # Overall size multiplier of the whole HUD card, its text and all of its offsets.
     scale: 1.0
-    hud:
-      # Outer solid opaque border frame plate (BlockDisplay).
-      border:
-        width: 1.72
-        height: 1.08
-        depth: 0.01
-        victory-material: EMERALD_BLOCK
-        defeat-material: REDSTONE_BLOCK
-      # Solid opaque inner background plate (BlockDisplay), layered 0.004 in front.
-      panel:
-        width: 1.64
-        height: 1.00
-        depth: 0.01
-        material: BLACK_CONCRETE
-      # Sleek horizontal header accent bar near the top of the panel (BlockDisplay).
-      accent:
-        width: 1.50
-        height: 0.025
-        depth: 0.01
-        y: 0.47
-        victory-material: LIME_CONCRETE
-        defeat-material: RED_CONCRETE
-      # Flat rank emblem (ItemDisplay, GUI transform). The shown item comes from
-      # duels.ranks.tiers.<tier>.item for the player's current rank.
-      emblem:
-        scale: 0.18
-        x: -0.66
-        y: 0.045
-      # Physical animated progress bar: a solid dark track BlockDisplay and a bright
-      # fill BlockDisplay anchored to the left edge of the track.
-      progress-bar:
-        width: 1.24
-        height: 0.09
-        depth: 0.01
-        y: -0.185
-        track-material: GRAY_CONCRETE
-        victory-fill-material: LIME_CONCRETE
-        defeat-fill-material: ORANGE_CONCRETE
-        highlight-fill-material: EMERALD_BLOCK
-      # Panel-local positions (center = 0, top = +0.5) of the HUD text labels. rank-x
-      # moves the rank and ELO line right to leave room for the emblem on its left.
-      layout:
-        title-y: 0.40
-        outcome-y: 0.245
-        rank-x: 0.08
-        rank-y: 0.045
-        rank-change-y: -0.07
-        labels-y: -0.285
-        footer-y: -0.425
-      # TextDisplay size of each label relative to the panel.
-      text-scale:
-        title: 0.36
-        outcome: 0.80
-        rank: 0.34
-        rank-change: 0.28
-        labels: 0.30
-        footer: 0.21
-      # Sounds played to the viewer. Set "sound" to "" to turn a sound off.
-      sounds:
-        # Subtle rising ticks while the progress bar fills.
-        tick:
-          sound: BLOCK_NOTE_BLOCK_HAT
-          volume: 0.35
-          start-pitch: 0.8
-          end-pitch: 1.4
-          interval-ticks: 2
-        victory:
-          sound: ENTITY_PLAYER_LEVELUP
-          volume: 0.8
-          pitch: 1.1
-        rank-up:
-          sound: ENTITY_PLAYER_LEVELUP
-          volume: 1.0
-          pitch: 1.2
-        defeat:
-          sound: ""
-          volume: 0.6
-          pitch: 0.9
-      # HUD text labels. Placeholders: {player}, {opponent}, {rank}, {rank_icon}, {rank_id},
-      # {old_rank}, {old_rank_icon}, {new_rank}, {new_rank_icon}, {elo}, {elo_raw}, {old_elo},
-      # {new_elo}, {delta} (+24 or -22), {delta_amount}, {delta_text} (colored delta),
-      # {current_rank}, {next_rank}, {left_rank}, {right_rank}, {score}, {own_score},
-      # {opponent_score}, {wins}, {losses}, {streak}, {best_streak}.
-      texts:
-        title: "<gray><bold>MATCH RESULTS</bold></gray>"
-        victory: "<green><bold>VICTORY</bold></green>"
-        defeat: "<red><bold>DEFEAT</bold></red>"
-        rank-line: "{rank} <dark_gray>•</dark_gray> <white>{elo} ELO</white> <dark_gray>(</dark_gray>{delta_text}<dark_gray>)</dark_gray>"
-        delta-gain: "<green><bold>{delta}</bold></green>"
-        delta-loss: "<red><bold>{delta}</bold></red>"
-        delta-none: "<gray>0</gray>"
-        rank-up: "<gradient:#FCD05C:#FFE9AF><bold>RANK UP!</bold></gradient> <gray>{old_rank} <dark_gray>→</dark_gray></gray> {new_rank}"
-        rank-down: "<red><bold>RANK DOWN</bold></red> <gray>{old_rank} <dark_gray>→</dark_gray></gray> {new_rank}"
-        progress-left: "{left_rank}"
-        progress-right: "{right_rank}"
-        max-rank: "<gold><bold>MAX</bold></gold>"
-        footer: "<gray>Score <white>{score}</white> <dark_gray>|</dark_gray> <gray>Wins <white>{wins}</white> <dark_gray>|</dark_gray> <gray>Losses <white>{losses}</white> <dark_gray>|</dark_gray> <gray>Streak <white>{streak}</white>"
+    # Card geometry in blocks, measured from the card center (top edge = panel-height / 2).
+    # The thin outer border is slightly larger than the dark inner card, so a crisp rim shows.
+    panel-width: 1.29
+    panel-height: 0.63
+    border-width: 1.32
+    border-height: 0.66
+    border-depth: 0.01
+    border-material: GRAY_CONCRETE
+    backdrop-depth: 0.01
+    backdrop-material: BLACK_CONCRETE
+    # Top-center rank icon (ItemDisplay, GUI transform). It is centered on the top edge of
+    # the card, so it overlaps halfway above the border. The shown item comes from
+    # duels.ranks.tiers.<tier>.item for the player's current rank.
+    icon-scale: 0.34
+    icon-x: 0.0
+    icon-y: 0.315
+    # Physical animated progress bar: a solid dark track BlockDisplay and a bright fill
+    # BlockDisplay anchored to the left edge of the track.
+    bar-width: 1.06
+    bar-height: 0.042
+    bar-depth: 0.01
+    bar-y: -0.185
+    bar-track-material: GRAY_CONCRETE
+    bar-fill-material: YELLOW_CONCRETE
+    # Fill material used for the short flash when a rank-up reaches 100%.
+    bar-highlight-material: GOLD_BLOCK
+    # Vertical center of the two small rank labels under the ends of the progress bar.
+    labels-y: -0.255
+    # Gaps in blocks: ELO number above the bar, rank title above the ELO number, delta beside
+    # the ELO number, the two bottom labels, the card edge padding and the gap below the icon.
+    elo-bar-gap: 0.025
+    rank-elo-gap: 0.02
+    delta-gap: 0.04
+    label-gap: 0.05
+    text-padding: 0.07
+    icon-gap: 0.01
+    # TextDisplay sizes (a text line is 10 font pixels = 0.25 blocks tall at scale 1). When a
+    # line would be wider or taller than the space in the card, the HUD text shrinks as a group
+    # to fit. Set fit-text to false to always use these exact scales.
+    fit-text: true
+    text-scale:
+      rank-title: 1.15
+      elo: 1.75
+      delta: 0.95
+      labels: 0.62
+    # Sounds played to the viewer. Set "sound" to "" to turn a sound off.
+    sounds:
+      # Subtle rising ticks while the progress bar fills.
+      tick:
+        sound: BLOCK_NOTE_BLOCK_HAT
+        volume: 0.35
+        start-pitch: 0.8
+        end-pitch: 1.4
+        interval-ticks: 2
+      victory:
+        sound: ENTITY_PLAYER_LEVELUP
+        volume: 0.8
+        pitch: 1.1
+      rank-up:
+        sound: ENTITY_PLAYER_LEVELUP
+        volume: 1.0
+        pitch: 1.2
+      defeat:
+        sound: ""
+        volume: 0.6
+        pitch: 0.9
+    # HUD text formats. Placeholders: {player}, {opponent}, {rank}, {rank_plain}, {rank_icon},
+    # {rank_id}, {rank_upper} (uppercase rank name in its theme color), {old_rank},
+    # {old_rank_plain}, {old_rank_icon}, {new_rank}, {new_rank_plain}, {new_rank_icon}, {elo},
+    # {elo_raw}, {old_elo}, {new_elo}, {delta} (+24 or -22), {delta_amount}, {delta_text}
+    # (colored delta), {current_rank}, {current_rank_plain}, {next_rank}, {next_rank_plain},
+    # {left_rank}, {left_rank_plain}, {right_rank}, {right_rank_plain}, {score}, {own_score},
+    # {opponent_score}, {wins}, {losses}, {streak}, {best_streak}.
+    texts:
+      # Bold uppercase rank title centered below the top icon. {rank_upper} keeps the tier color.
+      rank-title: "<bold>{rank_upper}</bold>"
+      # Large white ELO number in the center of the card.
+      elo: "<white><bold>{elo}</bold></white>"
+      # Smaller delta shown to the right of the ELO number on the same baseline.
+      delta-gain: "<green><bold>{delta}</bold></green>"
+      delta-loss: "<red><bold>{delta}</bold></red>"
+      delta-none: "<gray><bold>0</bold></gray>"
+      # Bottom labels aligned with the left and right ends of the progress bar.
+      progress-left: "<gray>{left_rank_plain}</gray>"
+      progress-right: "<gray>{right_rank_plain}</gray>"
+      # Shown at the right end of the bar when the player is in the top tier.
+      max-rank: "<gray>Max Rank</gray>"
     # Text progress bar segments used by /duel stats (Unicode characters, not the HUD bar).
     progress-bar:
       length: 10

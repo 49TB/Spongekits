@@ -250,7 +250,7 @@ public final class DuelCommand implements CommandExecutor, TabCompleter {
         Component currentRank = Text.parse(snapshot.tier().display());
         Component nextRank = snapshot.nextTier() != null
                 ? Text.parse(snapshot.nextTier().display())
-                : config.component("duels.results-screen.hud.texts.max-rank");
+                : config.component("duels.results-screen.texts.max-rank");
         List<TagResolver> resolvers = new ArrayList<>();
         resolvers.add(Placeholder.unparsed("player", displayName));
         resolvers.add(Placeholder.unparsed("rank_icon", snapshot.tier().icon() == null ? "" : snapshot.tier().icon()));

@@ -69,9 +69,11 @@ stats, ranks, the top 100, mine countdowns and duel ELO, rank and duel record.
   every non-player entity inside the arena plus a 2-block margin is removed and container
   inventories are cleared before blocks are restored. Completed matches update a persistent ELO
   rating (standard formula with configurable K-factor and floor), duel wins, losses and win
-  streaks, show each player a camera-locked 2D results HUD (solid BlockDisplay border, opaque
-  background plate, header accent, ItemDisplay rank emblem, a physical BlockDisplay progress
-  bar and TextDisplay labels) with rank, ELO change and an animated progress bar toward the next
+  streaks, show each player a camera-locked 2D results card (thin BlockDisplay border around an opaque
+  dark inner card, a top-center ItemDisplay rank badge overlapping the top edge, a bold
+  uppercase themed rank title, a large white ELO number with a smaller green/red delta to its
+  right, a physical BlockDisplay progress bar anchored to the left and TextDisplay rank labels
+  under both bar ends) with rank, ELO change and an animated progress bar toward the next
   tier, and can be checked with `/duel stats [player]`. Inventories are cleared immediately on a
   round kill, refilled at the next round (ReKit) or restored from the end-of-round snapshot, and
   `/sponge admin test <win|lose>` previews the results HUD at any time. Keep Inventory, Building
@@ -110,8 +112,8 @@ duel arenas in `arenas.yml`; restarts and chunk reloads never duplicate or lose 
 
 ## Download
 
-- **Direct jar (recommended):** open the [v2.2.0 release](https://github.com/49TB/Spongekits/releases/tag/v2.2.0)
-  and download `SpongeKits-2.2.0.jar`. The release asset is the plain jar file, not a zip archive.
+- **Direct jar (recommended):** open the [v2.2.1 release](https://github.com/49TB/Spongekits/releases/tag/v2.2.1)
+  and download `SpongeKits-2.2.1.jar`. The release asset is the plain jar file, not a zip archive.
 - **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
   the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
   tools flag that zip. If that happens, use the release asset instead.
@@ -975,52 +977,72 @@ progress bar toward the next tier, all built from `duels.stats` in `config.yml`.
 it shows your own stats; names are looked up in the stored player data so offline players who
 joined before work too.
 
-### Camera-locked 2D results HUD
+### Camera-locked 2D results card
 
 When a match ends (or an admin runs `/sponge admin test <win|lose>` or `/duel admin test
-<win|lose>`), each viewer gets a flat, solid 2D HUD built from `BlockDisplay`, `ItemDisplay` and
-`TextDisplay` entities directly in front of their camera:
+<win|lose>`), each viewer gets a compact, flat 2D results card built from `BlockDisplay`,
+`ItemDisplay` and `TextDisplay` entities directly in front of their camera:
 
-- **Camera lock:** every tick the whole panel is placed at `eyeLocation + eyeDirection *
-  duels.results-screen.distance` (default `2.2`) and rotated with the viewer's yaw and pitch,
-  so it stays completely flat and centered on the crosshair while the player moves and looks
-  around. Every display uses `setTeleportDuration(1)` for smooth client interpolation and
-  `Display.Brightness(15, 15)` so colors stay fully lit.
+- **Camera lock:** every tick the whole card is placed at `eyeLocation + eyeDirection *
+  duels.results-screen.distance` (default `1.35`, so the card is large and crisp) and rotated
+  with the viewer's yaw and pitch, so it stays completely flat and centered on the crosshair
+  while the player moves and looks around. Every display uses `setTeleportDuration(1)` for
+  smooth client interpolation and `Display.Brightness(15, 15)` so colors stay fully lit.
 - **Viewer isolation:** displays are non-persistent, hidden by default
   (`setVisibleByDefault(false)`), shown only to their viewer with `Player#showEntity` and hidden
   from every other online player with `Player#hideEntity`. All displays carry the scoreboard
   tag `spongekits_duel_results` and are tracked by the session (and the test HUD manager), so
   they never overlap for other players and are removed on finish, disconnect and plugin disable.
-- **Solid layered panel (BlockDisplay):** a full-size solid opaque outer border frame
-  (`1.72 x 1.08 x 0.01`, `EMERALD_BLOCK` on victory / `REDSTONE_BLOCK` on defeat), a slightly
-  smaller solid opaque inner background plate (`1.64 x 1.00 x 0.01`, `BLACK_CONCRETE`, layered
-  `+0.004` toward the viewer), and a slim header accent bar (`LIME_CONCRETE` / `RED_CONCRETE`).
-  There is no transparent text backdrop and no Z-fighting: each layer steps forward by `+0.004`.
-- **Rank emblem (ItemDisplay):** a flat `ItemDisplayTransform.GUI` item showing the player's
-  ranked tier item from `duels.ranks.tiers.<id>.item`, placed left of the rank and ELO text.
-- **Physical progress bar (BlockDisplay):** a dark solid track (`1.24 x 0.09 x 0.01`,
-  `GRAY_CONCRETE`, layered `+0.008`) and a bright solid fill (`LIME_CONCRETE` on victory /
-  `ORANGE_CONCRETE` on defeat, layered `+0.012`) anchored to the left edge of the track. The
-  fill's `Transformation` scale and translation are updated each tick with an ease-out curve
-  over `animation-ticks` (default `30` = 1.5 seconds) from the old ELO progress percentage to the
-  new one. On a rank-up the fill goes to `100%`, flashes with `highlight-fill-material` and the
-  `ENTITY_PLAYER_LEVELUP` sound, resets to `0%` and fills to the new rank's percentage while the
-  left and right labels switch from old/new rank to new/next rank.
-- **Text labels (TextDisplay only):** `MATCH RESULTS` title, green `VICTORY` or red `DEFEAT`,
-  the rank name with current ELO and colored ELO delta (`1,248 ELO (+24)`), an optional
-  `RANK UP!` / `RANK DOWN` line, left-aligned current rank and right-aligned next rank labels
-  under the bar, and a footer with score, wins, losses and streak. Every `TextDisplay` has a
-  fully transparent background (`Color.fromARGB(0, 0, 0, 0)`), `shadow = true`, `FIXED` billboard
-  and sits at layer `+0.016` in front of the solid panels.
+- **Card layers (BlockDisplay, back to front, each layer `+0.004` toward the viewer):**
+  1. A thin solid outer border frame, `1.32 x 0.66 x 0.01`, default `GRAY_CONCRETE`
+     (`duels.results-screen.border-material`).
+  2. A slightly inset solid dark inner card, `1.29 x 0.63 x 0.01`, default `BLACK_CONCRETE`
+     (`duels.results-screen.backdrop-material`). The `0.015` rim around the inner card shows the
+     thin border.
+- **Rank badge (ItemDisplay):** a flat `ItemDisplayTransform.GUI` item showing the tier's
+  `duels.ranks.tiers.<id>.item`, centered on the top edge of the card (`icon-x: 0.0`,
+  `icon-y: 0.315`, `icon-scale: 0.34`), so it overlaps halfway above the top border like the
+  reference card.
+- **Rank title (TextDisplay):** centered below the badge inside the card in bold uppercase in
+  the rank's theme color (default format `<bold>{rank_upper}</bold>` turns the tier's `display`
+  name into uppercase while keeping its color or gradient).
+- **ELO readout (TextDisplay):** a large white bold ELO number in the center of the card
+  (`text-scale.elo: 1.75`) and a smaller delta (`text-scale.delta: 0.95`) immediately to its
+  right on the same text baseline, bright green for a win and bright red for a loss
+  (`texts.delta-gain`, `texts.delta-loss`, `texts.delta-none`). Both are centered horizontally
+  as one row; text is measured with the default Minecraft font metrics, so the delta sits right
+  next to the number for any ELO width.
+- **Physical progress bar (BlockDisplay):** a solid dark track (`1.06 x 0.042 x 0.01`, default
+  `GRAY_CONCRETE`, `bar-track-material`) and a bright fill (`bar-fill-material`, default
+  `YELLOW_CONCRETE`) anchored to the left edge of the track. The fill's `Transformation` scale
+  and translation are updated each tick with an ease-out curve over `animation-ticks`
+  (default `30` = 1.5 seconds) from the old ELO progress to the new one. On a rank-up the fill
+  goes to `100%`, flashes with `bar-highlight-material` (`GOLD_BLOCK`) and the
+  `ENTITY_PLAYER_LEVELUP` chime, resets to `0%` and fills to the new rank's progress; the rank
+  title, badge and both labels switch from the old rank to the new rank at the reset.
+- **Rank labels (TextDisplay):** small light-gray labels under the two ends of the bar
+  (`text-scale.labels: 0.62`): the current rank aligned with the left end and the next rank
+  aligned with the right end (`texts.progress-left`, `texts.progress-right`, and `texts.max-rank`
+  default `Max Rank` at the top tier). Each label is measured and shifted so its text edge lines
+  up exactly with the bar end.
+- **Transparent text:** every `TextDisplay` has a fully transparent background
+  (`Color.fromARGB(0, 0, 0, 0)`), `shadow = true`, `FIXED` billboard and sits in front of its
+  plate layer. There is no separate title, victory/defeat banner, accent bar or footer.
+- **Text fitting:** a text line is `0.25` blocks tall and one font pixel is `0.025` blocks at
+  scale 1, so the configured `text-scale` values are maximum sizes. When the ELO row, the rank
+  title or the two labels would be wider than the card, the HUD text shrinks as a group to fit
+  (`fit-text: true` by default; set it to `false` to always use the exact scales). A long rank
+  name shrinks only the title.
 - **Sounds:** subtle rising `BLOCK_NOTE_BLOCK_HAT` ticks while the bar fills and
   `ENTITY_PLAYER_LEVELUP` on victory and on a rank-up (all configurable under
-  `duels.results-screen.hud.sounds`; set `sound: ""` to turn one off).
+  `duels.results-screen.sounds`; set `sound: ""` to turn one off).
 - **Lifecycle:** the HUD stays visible for `duration-seconds` (default `5`; `0` turns it off),
   then all displays are removed cleanly and the match finishes (teleporting both players home
   once the arena restore and the HUD timer are both done). Displays are also removed before the
   teleport home, on forfeit, cancellation, disconnect and plugin disable; leftover tagged
-  displays from a crash are deleted on startup. Every HUD material, size, offset, text scale,
-  sound and text is configurable under `duels.results-screen.hud` in `config.yml`.
+  displays from a crash are deleted on startup. Every material, size, distance, gap, text
+  scale, sound and text format is configurable in the flat `duels.results-screen` section of
+  `config.yml`.
 - **Admin preview:** `/sponge admin test <win|lose>` (also `/duel admin test <win|lose>`) shows
   the exact HUD to the executing admin with their real current rank and ELO and a simulated
   `+24` (`win`) or `-22` (`lose`) ELO change. It never changes saved stats, replaces a previous
@@ -1127,10 +1149,13 @@ The file contains:
   slider bounds, `blocked-commands` and default rules; `values.true`/`false`; `titles` fade/stay
   times; `elo` starting ELO, K-factor, minimum ELO and `require-keep-inventory`; `ranks.tiers`
   with `min-elo`, `display`, `icon` and `item` per tier; `stats` lines for `/duel stats`;
-  `results-screen` duration, distance, animation ticks and scale; `results-screen.hud` with
-  `border`, `panel`, `accent`, `emblem`, `progress-bar` (track/fill/highlight materials and
-  sizes), `layout`, `text-scale`, `sounds` (tick/victory/rank-up/defeat) and `texts` for every
-  HUD label; `results-screen.progress-bar` text bar characters/styles for `/duel stats`;
+  `results-screen` duration, `distance`, animation ticks, `scale`, `panel-width`,
+  `panel-height`, `border-width`, `border-height`, `border-material`, `backdrop-material`,
+  `icon-scale`, `bar-width`, `bar-height`, `bar-y`, `bar-track-material`, `bar-fill-material`,
+  `bar-highlight-material`, `labels-y`, gaps, `text-padding`, `fit-text`, `text-scale`
+  (rank-title, elo, delta, labels), `sounds` (tick/victory/rank-up/defeat) and `texts`
+  (rank-title, elo, delta-gain, delta-loss, delta-none, progress-left, progress-right,
+  max-rank); `results-screen.progress-bar` text bar characters/styles for `/duel stats`;
   `dialog` title, body, slider label/format/width and confirm/cancel buttons and hovers;
   `gui.main`, `gui.settings` and `gui.preview` titles, filler items, item materials, names and
   lore lines; `buttons.view`/`accept`/`cancel` labels and hovers; `messages` for preparation
@@ -1168,11 +1193,16 @@ entries are skipped with a warning in the server console.
 
 Edit the files, then run `/sponge reload` in game or from the console (requires `sponge.admin`).
 Missing default keys are added to `config.yml` during the reload, and existing values and
-comments are kept. A v2.1.0 `config.yml` is moved to the v2.2.0 HUD layout once: customized
-results-screen texts (`title`, `victory`, `defeat`, `delta-*`, `rank-up`, `rank-down`,
-`max-rank`, `footer`) move to `duels.results-screen.hud.texts`, the obsolete `backdrop`,
-`text-scale`, `rank-line` and `progress-line` keys are removed, and the old default `distance`
-`3.0` becomes `2.2` (a custom distance is kept). Changes apply immediately to messages, new items, open bank menus, open
+comments are kept. A v2.1.0 or v2.2.0 `config.yml` is moved to the v2.2.1 results-card layout
+once: customized `sounds`, delta styles (`delta-gain`, `delta-loss`, `delta-none`),
+`progress-left`, `progress-right`, `max-rank` and a custom `distance` are kept, the old
+`duels.results-screen.hud` shape and the obsolete `title`, `victory`, `defeat`, `rank-line`,
+`rank-up`, `rank-down`, `footer`, `backdrop`, `text-scale` and `progress-line` keys are removed,
+the old default distances (`3.0` in v2.1.0 and `2.2` in v2.2.0) become `1.35`, and the new flat
+geometry, material, text-scale and text-format keys are added with the bundled defaults. Old
+default texts whose format changed (`{delta} ELO`, `0`, `MAX`, `{left_rank}`, `{right_rank}`) are
+updated to the new defaults, while custom values are kept.
+Changes apply immediately to messages, new items, open bank menus, open
 leaderboard menus, open Rank Info menus, open shop menus, holograms, mines and duel arenas
 (`config.yml`, `holograms.yml`, `mines.yml` and `arenas.yml` are read again and every display is
 rebuilt; mine timers and countdown formats update immediately). If `config.yml`, `shop.yml`,
@@ -1344,7 +1374,7 @@ arenas:
 mvn -B -ntp clean package
 ```
 
-The plugin jar is written to `target/SpongeKits-2.2.0.jar`. Copy it into the server's `plugins/`
+The plugin jar is written to `target/SpongeKits-2.2.1.jar`. Copy it into the server's `plugins/`
 folder and restart the server. The build uses `-Xlint:all` and compiles without warnings.
 PlaceholderAPI `2.11.6` is a `provided` (compile-only) dependency, so it is not downloaded or
 bundled at runtime; install it on the server only if you want to use `%sponge_...%` placeholders.
@@ -1356,9 +1386,9 @@ Actions tab):
 
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
-3. Reads the version from `pom.xml` (`2.2.0`).
+3. Reads the version from `pom.xml` (`2.2.1`).
 4. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
-5. Publishes the jar on a versioned release tagged `v<version>` (for example **v2.2.0**,
-   `https://github.com/49TB/Spongekits/releases/tag/v2.2.0`) and marks it as the latest release,
+5. Publishes the jar on a versioned release tagged `v<version>` (for example **v2.2.1**,
+   `https://github.com/49TB/Spongekits/releases/tag/v2.2.1`) and marks it as the latest release,
    so the plugin can be downloaded as a plain `.jar` without the artifact zip. Older releases such
    as the previous `latest` build stay online unchanged.
