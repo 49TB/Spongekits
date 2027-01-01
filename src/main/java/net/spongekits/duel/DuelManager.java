@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import com.destroystokyo.paper.event.player.PlayerStopSpectatingEntityEvent;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.title.Title;
 import net.spongekits.config.PluginConfig;
@@ -79,8 +80,10 @@ import java.util.logging.Level;
 public final class DuelManager implements Listener {
 
     /** Simulated ELO changes shown by the admin results HUD test command. */
-    private static final int TEST_WIN_DELTA = 24;
-    private static final int TEST_LOSE_DELTA = -22;
+    private static final int TEST_WIN_DELTA = 32;
+    private static final int TEST_LOSE_DELTA = -15;
+    /** Ticks the results screen waits for a just-defeated player to respawn before starting anyway. */
+    private static final int RESULTS_RESPAWN_RETRIES = 5;
 
     private final Plugin plugin;
     private final PluginConfig config;
@@ -1357,47 +1360,96 @@ public final class DuelManager implements Listener {
         }
     }
 
-    /** Spawns the personal 3D results screen of both online players and starts its timers. */
+    /**
+     * Spawns the personal camera-locked 2D results screen of both online players and starts
+     * its timers. A just-defeated player is respawned first (up to a few ticks), so the
+     * spectator camera lock is never applied on the death screen.
+     */
     private void startResultsScreen(DuelSession session, DuelStatsService.EloChange change) {
+        startResultsScreen(session, change, RESULTS_RESPAWN_RETRIES);
+    }
+
+    private void startResultsScreen(DuelSession session, DuelStatsService.EloChange change, int retriesLeft) {
         if (statsService == null || change == null || config.duelResultsSeconds() <= 0) {
             session.setResultsDone(true);
+            return;
+        }
+        if (!session.isActive() || session.state() != DuelState.MATCH_END || session.isFinishing()) {
+            session.setResultsDone(true);
+            return;
+        }
+        if (retriesLeft > 0 && anyParticipantDead(session)) {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!session.isActive() || session.state() != DuelState.MATCH_END || session.isFinishing()) {
+                    return;
+                }
+                try {
+                    startResultsScreen(session, change, retriesLeft - 1);
+                } catch (RuntimeException e) {
+                    plugin.getLogger().log(Level.WARNING, "Could not start the duel results screen.", e);
+                    stopResultsScreen(session);
+                    session.setResultsDone(true);
+                    maybeFinishMatch(session);
+                }
+            });
             return;
         }
         DuelResultsScreen screen = new DuelResultsScreen(plugin, config, statsService, session, () -> {
             session.setResultsDone(true);
             maybeFinishMatch(session);
         });
-        UUID winnerId = session.matchWinner();
-        UUID loserId = session.matchLoser();
-        if (winnerId != null && loserId != null) {
-            stopTestScreen(winnerId);
-            stopTestScreen(loserId);
-            Player winner = Bukkit.getPlayer(winnerId);
-            if (winner != null && winner.isOnline()) {
-                screen.addViewer(winner, true, change.winner(), change.applied(), session.nameOf(loserId),
-                        session.winsOf(winnerId), session.winsOf(loserId),
-                        statsService.snapshot(winnerId, session.nameOf(winnerId)));
-            }
-            Player loser = Bukkit.getPlayer(loserId);
-            if (loser != null && loser.isOnline()) {
-                screen.addViewer(loser, false, change.loser(), change.applied(), session.nameOf(winnerId),
-                        session.winsOf(loserId), session.winsOf(winnerId),
-                        statsService.snapshot(loserId, session.nameOf(loserId)));
-            }
-        }
-        if (!screen.hasCards()) {
-            session.setResultsDone(true);
-            return;
-        }
+        // Register the screen first, so every failure path can release the cameras it locked.
         session.setResultsScreen(screen);
-        screen.start();
+        try {
+            UUID winnerId = session.matchWinner();
+            UUID loserId = session.matchLoser();
+            if (winnerId != null && loserId != null) {
+                stopTestScreen(winnerId);
+                stopTestScreen(loserId);
+                Player winner = Bukkit.getPlayer(winnerId);
+                if (winner != null && winner.isOnline()) {
+                    screen.addViewer(winner, true, change.winner(), change.applied(), session.nameOf(loserId),
+                            session.winsOf(winnerId), session.winsOf(loserId),
+                            statsService.snapshot(winnerId, session.nameOf(winnerId)));
+                }
+                Player loser = Bukkit.getPlayer(loserId);
+                if (loser != null && loser.isOnline()) {
+                    screen.addViewer(loser, false, change.loser(), change.applied(), session.nameOf(winnerId),
+                            session.winsOf(loserId), session.winsOf(winnerId),
+                            statsService.snapshot(loserId, session.nameOf(loserId)));
+                }
+            }
+            if (!screen.hasCards()) {
+                stopResultsScreen(session);
+                session.setResultsDone(true);
+                maybeFinishMatch(session);
+                return;
+            }
+            screen.start();
+        } catch (RuntimeException e) {
+            stopResultsScreen(session);
+            session.setResultsDone(true);
+            maybeFinishMatch(session);
+            throw e;
+        }
+    }
+
+    /** True while an online participant of the session is still on the death screen. */
+    private boolean anyParticipantDead(DuelSession session) {
+        for (UUID id : List.of(session.player1(), session.player2())) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null && player.isOnline() && player.isDead()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ admin test HUD
 
     /**
      * Shows the camera-locked 2D results HUD preview to an admin using their real current ELO
-     * and rank with a simulated +24 ELO (win) or -22 ELO (lose) change. Saved stats are never
+     * and rank with a simulated +32 ELO (win) or -15 ELO (lose) change. Saved stats are never
      * changed. A previous preview of the same admin is removed first.
      *
      * @return {@code true} when the preview HUD was spawned
@@ -1443,7 +1495,12 @@ public final class DuelManager implements Listener {
             return false;
         }
         testScreens.put(playerId, screen);
-        screen.start(Math.max(1, config.duelResultsSeconds()));
+        try {
+            screen.start(Math.max(1, config.duelResultsSeconds()));
+        } catch (RuntimeException e) {
+            stopTestScreen(playerId);
+            return false;
+        }
         return true;
     }
 
@@ -1648,6 +1705,28 @@ public final class DuelManager implements Listener {
     }
 
     // ------------------------------------------------------------------ disconnect and join safety
+
+    /**
+     * Keeps the camera locked while a results screen uses the spectator camera anchor: pressing
+     * Shift (or any other un-spectate request) is cancelled until the screen ends or is removed.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onStopSpectating(PlayerStopSpectatingEntityEvent event) {
+        if (isCameraLocked(event.getPlayer().getUniqueId())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** True while a results screen (duel or admin test) holds this player's camera lock. */
+    private boolean isCameraLocked(UUID playerId) {
+        DuelSession session = sessions.get(playerId);
+        if (session != null && session.resultsScreen() != null
+                && session.resultsScreen().isCameraLocked(playerId)) {
+            return true;
+        }
+        DuelResultsScreen test = testScreens.get(playerId);
+        return test != null && test.isCameraLocked(playerId);
+    }
 
     /**
      * Disconnect handling: pending requests are removed, preparation is cancelled

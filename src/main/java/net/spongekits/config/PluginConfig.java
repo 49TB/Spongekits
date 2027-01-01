@@ -123,8 +123,9 @@ public final class PluginConfig {
         boolean migrated = migrateLegacyMineConfig(loaded);
         boolean prepUpdated = migratePreparationSeconds(loaded);
         boolean resultsHudMoved = migrateResultsScreenHud(loaded);
+        boolean eloUpdated = migrateDuelElo(loaded);
         int added = mergeMissingKeys(loaded, defaults);
-        if (added > 0 || migrated || prepUpdated || resultsHudMoved) {
+        if (added > 0 || migrated || prepUpdated || resultsHudMoved || eloUpdated) {
             try {
                 loaded.save(file);
                 if (migrated) {
@@ -135,6 +136,9 @@ public final class PluginConfig {
                 }
                 if (resultsHudMoved) {
                     plugin.getLogger().info("Updated the results HUD section in config.yml to the v2.2.1 card layout. Custom sounds, delta styles, rank labels and distance were kept; old HUD shape and title/outcome keys were removed. The /duel stats bar stays in duels.results-screen.progress-bar.");
+                }
+                if (eloUpdated) {
+                    plugin.getLogger().info("Updated duels.elo and duels.ranks.tiers in config.yml to the faster v2.2.2 defaults (k-factor 64, 25-45 ELO gains, 12-18 ELO losses, 100 ELO tier gaps). Custom values were kept.");
                 }
                 if (added > 0) {
                     plugin.getLogger().info("Added " + added + " missing default key(s) from the bundled config.yml to config.yml.");
@@ -266,6 +270,50 @@ public final class PluginConfig {
                 && Math.abs(loaded.getDouble(base + "distance", oldDefaultDistance) - oldDefaultDistance) < 1.0E-9) {
             loaded.set(base + "distance", 1.35);
             changed = true;
+        }
+        return changed;
+    }
+
+    /** Old default tier minimums shipped up to v2.2.1, keyed by tier id. */
+    private static final Map<String, Integer> V221_TIER_MIN_ELO = Map.of(
+            "silver", 1000, "gold", 1200, "platinum", 1400,
+            "diamond", 1600, "master", 1900, "sponge_champion", 2200);
+
+    /** v2.2.2 default tier minimums (100 ELO gaps from Silver to Master). */
+    private static final Map<String, Integer> V222_TIER_MIN_ELO = Map.of(
+            "silver", 1050, "gold", 1150, "platinum", 1250,
+            "diamond", 1350, "master", 1450, "sponge_champion", 1600);
+
+    /**
+     * Moves a config from v2.2.1 or older to the faster v2.2.2 ELO defaults once: the old
+     * default {@code k-factor: 32} becomes {@code 64}, and the bundled tier thresholds are
+     * tightened to 100 ELO gaps when they still hold their old default values. Configs that
+     * already have the new {@code min-win-gain} key are left untouched, and custom values are
+     * never overwritten.
+     *
+     * @return {@code true} when something was updated
+     */
+    private boolean migrateDuelElo(YamlConfiguration loaded) {
+        if (loaded.contains("duels.elo.min-win-gain") || loaded.contains("duels.elo.max-win-gain")) {
+            return false;
+        }
+        if (!loaded.contains("duels.elo") && !loaded.contains("duels.ranks.tiers")) {
+            return false;
+        }
+        boolean changed = false;
+        if (loaded.contains("duels.elo.k-factor")
+                && Math.abs(loaded.getDouble("duels.elo.k-factor", 32.0) - 32.0) < 1.0E-9) {
+            loaded.set("duels.elo.k-factor", 64);
+            changed = true;
+        }
+        for (Map.Entry<String, Integer> entry : V221_TIER_MIN_ELO.entrySet()) {
+            String path = "duels.ranks.tiers." + entry.getKey() + ".min-elo";
+            Integer replacement = V222_TIER_MIN_ELO.get(entry.getKey());
+            if (replacement != null && loaded.contains(path)
+                    && loaded.getInt(path, entry.getValue()) == entry.getValue()) {
+                loaded.set(path, replacement);
+                changed = true;
+            }
         }
         return changed;
     }
@@ -1082,7 +1130,27 @@ public final class PluginConfig {
 
     /** K-factor of the Elo formula, clamped to 1-200. */
     public int duelKFactor() {
-        return clamp(getInt("duels.elo.k-factor", 32), 1, 200);
+        return clamp(getInt("duels.elo.k-factor", 64), 1, 200);
+    }
+
+    /** Minimum ELO a win grants, clamped to 0-1000. */
+    public int duelMinWinGain() {
+        return clamp(getInt("duels.elo.min-win-gain", 25), 0, 1000);
+    }
+
+    /** Maximum ELO a win grants, clamped to 0-1000. */
+    public int duelMaxWinGain() {
+        return clamp(getInt("duels.elo.max-win-gain", 45), 0, 1000);
+    }
+
+    /** Minimum ELO a loss deducts, clamped to 0-1000. */
+    public int duelMinLoss() {
+        return clamp(getInt("duels.elo.min-loss", 12), 0, 1000);
+    }
+
+    /** Maximum ELO a loss deducts, clamped to 0-1000. */
+    public int duelMaxLoss() {
+        return clamp(getInt("duels.elo.max-loss", 18), 0, 1000);
     }
 
     /** Lowest ELO a lost duel can take a player to, clamped to 0-10,000,000. */
@@ -1098,6 +1166,11 @@ public final class PluginConfig {
     /** Seconds the results HUD stays visible, clamped to 0-60. */
     public int duelResultsSeconds() {
         return clamp(getInt("duels.results-screen.duration-seconds", 5), 0, 60);
+    }
+
+    /** True when the results HUD locks the viewer's camera to a spectator anchor. */
+    public boolean duelResultsLockCamera() {
+        return getBoolean("duels.results-screen.lock-camera", true);
     }
 
     /** Distance of the results HUD in front of the viewer's eye, clamped to 1.0-10.0 blocks. */

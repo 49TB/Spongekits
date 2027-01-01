@@ -14,9 +14,9 @@ duel menus, Paper dialog match-length sliders, clickable requests with inventory
 configurable preparation phase with an on-screen countdown and own-inventory sorting, multi-arena
 snapshot restoration with full non-player entity cleanup, round-based fights with Totem of Undying
 support, between-round inventory clearing and refilling, persistent ELO and ranked tiers, a
-camera-locked 2D post-match results HUD built from BlockDisplay, ItemDisplay and TextDisplay
-geometry, `/sponge admin test <win|lose>` to preview that HUD, `/duel stats` and Keep Inventory /
-ReKit inventory rules. Every player-facing text is editable in `config.yml`.
+zero-lag spectator-anchored 2D post-match results HUD built from BlockDisplay, ItemDisplay and
+TextDisplay geometry, faster ELO gains with tighter rank tiers, `/sponge admin test
+<win|lose>` to preview that HUD, `/duel stats` and Keep Inventory / ReKit inventory rules. Every player-facing text is editable in `config.yml`.
 When PlaceholderAPI is installed, SpongeKits also provides `%sponge_...%` placeholders for player
 stats, ranks, the top 100, mine countdowns and duel ELO, rank and duel record.
 
@@ -68,8 +68,10 @@ stats, ranks, the top 100, mine countdowns and duel ELO, rank and duel record.
   are restored to their saved original locations at the end. Between rounds and at match end
   every non-player entity inside the arena plus a 2-block margin is removed and container
   inventories are cleared before blocks are restored. Completed matches update a persistent ELO
-  rating (standard formula with configurable K-factor and floor), duel wins, losses and win
-  streaks, show each player a camera-locked 2D results card (thin BlockDisplay border around an opaque
+  rating (standard Elo formula with configurable K-factor, win/loss clamps and floor; default
+  wins grant +25 to +45 ELO, losses deduct -12 to -18 ELO and tiers are 100 ELO apart), duel
+  wins, losses and win streaks, show each player a zero-lag spectator-anchored 2D results card
+  (thin BlockDisplay border around an opaque
   dark inner card, a top-center ItemDisplay rank badge overlapping the top edge, a bold
   uppercase themed rank title, a large white ELO number with a smaller green/red delta to its
   right, a physical BlockDisplay progress bar anchored to the left and TextDisplay rank labels
@@ -112,8 +114,8 @@ duel arenas in `arenas.yml`; restarts and chunk reloads never duplicate or lose 
 
 ## Download
 
-- **Direct jar (recommended):** open the [v2.2.1 release](https://github.com/49TB/Spongekits/releases/tag/v2.2.1)
-  and download `SpongeKits-2.2.1.jar`. The release asset is the plain jar file, not a zip archive.
+- **Direct jar (recommended):** open the [v2.2.2 release](https://github.com/49TB/Spongekits/releases/tag/v2.2.2)
+  and download `SpongeKits-2.2.2.jar`. The release asset is the plain jar file, not a zip archive.
 - **Actions artifact:** every push to `main` also uploads the jar as the `SpongeKits` artifact on
   the workflow run. GitHub always wraps artifacts in a `.zip`, and some browsers or antivirus
   tools flag that zip. If that happens, use the release asset instead.
@@ -167,7 +169,7 @@ duel arenas in `arenas.yml`; restarts and chunk reloads never duplicate or lose 
 | `/duel admin setspawn2 [arena]` | Sets arena spawn 2 at your position, including yaw and pitch. | `sponge.admin` |
 | `/duel admin info [arena]` | Shows the arena region, spawns, volume and validation status. | `sponge.admin` |
 | `/duel admin reload` | Reloads `arenas.yml`. | `sponge.admin` |
-| `/duel admin test <win|lose>` | Previews the camera-locked 2D results HUD with your real rank and a simulated `+24` (win) or `-22` (lose) ELO change. Saved stats are not changed. | `sponge.admin` |
+| `/duel admin test <win|lose>` | Previews the camera-locked 2D results HUD with your real rank and a simulated `+32` (win) or `-15` (lose) ELO change. Saved stats are not changed. | `sponge.admin` |
 | `/sponge admin test <win|lose>` | Same camera-locked results HUD preview under `/sponge admin`. | `sponge.admin` |
 | `/sponge duel <setpos1\|setpos2\|setspawn1\|setspawn2\|info\|reload\|test> [arena]` | Same duel arena admin commands under `/sponge`. | `sponge.admin` |
 | `/sponge reload` | Reloads `config.yml`, `shop.yml`, `holograms.yml`, `mines.yml` and `arenas.yml` live without a restart. | `sponge.admin` |
@@ -956,18 +958,23 @@ players' persistent competitive stats, stored per UUID in `balances.yml`: `elo` 
 `duel-best-win-streak`. The rating uses the standard Elo formula from `duels.elo`:
 
 - `expectedWinner = 1 / (1 + 10^((loserElo - winnerElo) / 400))`
-- `eloGain = max(1, round(k-factor * (1 - expectedWinner)))` (`k-factor` default `32`)
-- `eloLoss = min(loserElo - min-elo, eloGain)` (`min-elo` default `0`, so a loss never drops a
-  player below the floor and a player at the floor loses `0` ELO)
+- `raw = round(k-factor * (1 - expectedWinner))` (`k-factor` default `64`)
+- `eloGain = clamp(raw, min-win-gain, max-win-gain)` (`min-win-gain` default `25`,
+  `max-win-gain` default `45`, so every win grants `+25` to `+45` ELO)
+- `eloLoss = clamp(raw, min-loss, max-loss)` (`min-loss` default `12`, `max-loss` default `18`,
+  so every loss deducts `-12` to `-18` ELO), capped at `loserElo - min-elo` (`min-elo` default
+  `0`, so a loss never drops a player below the floor and a player at the floor loses `0` ELO)
 - `require-keep-inventory: false` (default) awards and deducts ELO for every completed duel; set
   it to `true` to change ELO and the duel record only when Keep Inventory is ON.
 
 Ranked tiers live in `duels.ranks.tiers.<id>` and are sorted by `min-elo` when loaded. Each tier
 has `min-elo`, a MiniMessage `display` name, an `icon` text glyph shown in messages and
 `/duel stats`, and an `item` material shown as the rank emblem (`ItemDisplay`) on the results
-HUD. The bundled tiers are Bronze (`0`, `COPPER_INGOT`), Silver (`1000`, `IRON_INGOT`), Gold
-(`1200`, `GOLD_INGOT`), Platinum (`1400`, `NETHERITE_INGOT`), Diamond (`1600`, `DIAMOND`),
-Master (`1900`, `NETHER_STAR`) and Sponge Champion (`2200`, `SPONGE`). A player's rank is the tier with the highest
+HUD. The bundled tiers are Bronze (`0`, `COPPER_INGOT`), Silver (`1050`, `IRON_INGOT`), Gold
+(`1150`, `GOLD_INGOT`), Platinum (`1250`, `NETHERITE_INGOT`), Diamond (`1350`, `DIAMOND`),
+Master (`1450`, `NETHER_STAR`) and Sponge Champion (`1600`, `SPONGE`). The tiers are 100 ELO
+apart from Silver to Master, so with the faster `+25` to `+45` ELO wins a player ranks up
+about every 3 wins. A player's rank is the tier with the highest
 `min-elo` that is not above their ELO; crossing into another tier is detected as a promotion or
 demotion. Add, remove or rename tiers freely in `config.yml`.
 
@@ -983,11 +990,19 @@ When a match ends (or an admin runs `/sponge admin test <win|lose>` or `/duel ad
 <win|lose>`), each viewer gets a compact, flat 2D results card built from `BlockDisplay`,
 `ItemDisplay` and `TextDisplay` entities directly in front of their camera:
 
-- **Camera lock:** every tick the whole card is placed at `eyeLocation + eyeDirection *
-  duels.results-screen.distance` (default `1.35`, so the card is large and crisp) and rotated
-  with the viewer's yaw and pitch, so it stays completely flat and centered on the crosshair
-  while the player moves and looks around. Every display uses `setTeleportDuration(1)` for
-  smooth client interpolation and `Display.Brightness(15, 15)` so colors stay fully lit.
+- **Zero-lag camera lock:** with `duels.results-screen.lock-camera: true` (the default) the
+  viewer is switched to `SPECTATOR` mode and locked onto an invisible, marker, no-gravity
+  `ArmorStand` spawned at their eye location with their yaw and a fixed level pitch (`0`). The
+  vanilla spectator camera keeps the card frozen in the exact center of the screen with zero
+  mouse lag. While the screen is active, `PlayerStopSpectatingEntityEvent` is cancelled so
+  pressing Shift cannot unlock the camera early. The whole card is spawned once at fixed
+  offsets directly in front of that anchor (`eye + direction * distance`, default
+  `duels.results-screen.distance: 1.35`). When the screen ends, the previous game mode, exact
+  location and spectator target are restored and the anchor is removed. With `lock-camera:
+  false` the card is instead re-positioned and re-rotated in front of the viewer's eye every
+  tick (`eyeLocation + eyeDirection * distance`, matching the viewer's yaw and pitch). Every
+  display uses `setTeleportDuration(1)` for smooth client interpolation and
+  `Display.Brightness(15, 15)` so colors stay fully lit.
 - **Viewer isolation:** displays are non-persistent, hidden by default
   (`setVisibleByDefault(false)`), shown only to their viewer with `Player#showEntity` and hidden
   from every other online player with `Player#hideEntity`. All displays carry the scoreboard
@@ -1037,15 +1052,16 @@ When a match ends (or an admin runs `/sponge admin test <win|lose>` or `/duel ad
   `ENTITY_PLAYER_LEVELUP` on victory and on a rank-up (all configurable under
   `duels.results-screen.sounds`; set `sound: ""` to turn one off).
 - **Lifecycle:** the HUD stays visible for `duration-seconds` (default `5`; `0` turns it off),
-  then all displays are removed cleanly and the match finishes (teleporting both players home
-  once the arena restore and the HUD timer are both done). Displays are also removed before the
-  teleport home, on forfeit, cancellation, disconnect and plugin disable; leftover tagged
-  displays from a crash are deleted on startup. Every material, size, distance, gap, text
-  scale, sound and text format is configurable in the flat `duels.results-screen` section of
-  `config.yml`.
+  then the camera lock is released (previous game mode, location and spectator target
+  restored), all displays and the anchor are removed cleanly and the match finishes
+  (teleporting both players home once the arena restore and the HUD timer are both done).
+  Displays and the anchor are also removed and the viewer restored before the teleport home, on
+  forfeit, cancellation, disconnect and plugin disable; leftover tagged displays from a crash
+  are deleted on startup. Every material, size, distance, gap, text scale, sound and text
+  format is configurable in the flat `duels.results-screen` section of `config.yml`.
 - **Admin preview:** `/sponge admin test <win|lose>` (also `/duel admin test <win|lose>`) shows
   the exact HUD to the executing admin with their real current rank and ELO and a simulated
-  `+24` (`win`) or `-22` (`lose`) ELO change. It never changes saved stats, replaces a previous
+  `+32` (`win`) or `-15` (`lose`) ELO change. It never changes saved stats, replaces a previous
   preview of the same admin and is fully tab-completed. A preview is removed when the admin
   starts a duel or quits, and the command is unavailable while the admin is in a duel. The text
   progress bar under `duels.results-screen.progress-bar` is still used by `/duel stats`.
@@ -1147,9 +1163,11 @@ The file contains:
   live. Per-mine overrides live in `mines.yml`.
 - **Duel System:** `duels` (`settings` timings such as `preparation-seconds`, `restore-blocks-per-tick`,
   slider bounds, `blocked-commands` and default rules; `values.true`/`false`; `titles` fade/stay
-  times; `elo` starting ELO, K-factor, minimum ELO and `require-keep-inventory`; `ranks.tiers`
-  with `min-elo`, `display`, `icon` and `item` per tier; `stats` lines for `/duel stats`;
-  `results-screen` duration, `distance`, animation ticks, `scale`, `panel-width`,
+  times; `elo` starting ELO, K-factor, `min-win-gain`, `max-win-gain`, `min-loss`, `max-loss`,
+  minimum ELO and `require-keep-inventory`; `ranks.tiers` with `min-elo`, `display`, `icon` and
+  `item` per tier (default tiers are 100 ELO apart from Silver to Master); `stats` lines for
+  `/duel stats`; `results-screen` duration, `lock-camera`, `distance`, animation ticks, `scale`,
+  `panel-width`,
   `panel-height`, `border-width`, `border-height`, `border-material`, `backdrop-material`,
   `icon-scale`, `bar-width`, `bar-height`, `bar-y`, `bar-track-material`, `bar-fill-material`,
   `bar-highlight-material`, `labels-y`, gaps, `text-padding`, `fit-text`, `text-scale`
@@ -1201,7 +1219,12 @@ once: customized `sounds`, delta styles (`delta-gain`, `delta-loss`, `delta-none
 the old default distances (`3.0` in v2.1.0 and `2.2` in v2.2.0) become `1.35`, and the new flat
 geometry, material, text-scale and text-format keys are added with the bundled defaults. Old
 default texts whose format changed (`{delta} ELO`, `0`, `MAX`, `{left_rank}`, `{right_rank}`) are
-updated to the new defaults, while custom values are kept.
+updated to the new defaults, while custom values are kept. A v2.2.1 or older `config.yml` is
+moved to the faster v2.2.2 ELO defaults once: the old default `k-factor: 32` becomes `64`,
+old default tier minimums (`1000`, `1200`, `1400`, `1600`, `1900`, `2200`) become `1050`,
+`1150`, `1250`, `1350`, `1450`, `1600`, and the new `min-win-gain`, `max-win-gain`,
+`min-loss`, `max-loss` and `lock-camera` keys are added with the bundled defaults. A custom
+K-factor or custom tier minimum is kept.
 Changes apply immediately to messages, new items, open bank menus, open
 leaderboard menus, open Rank Info menus, open shop menus, holograms, mines and duel arenas
 (`config.yml`, `holograms.yml`, `mines.yml` and `arenas.yml` are read again and every display is
@@ -1374,7 +1397,7 @@ arenas:
 mvn -B -ntp clean package
 ```
 
-The plugin jar is written to `target/SpongeKits-2.2.1.jar`. Copy it into the server's `plugins/`
+The plugin jar is written to `target/SpongeKits-2.2.2.jar`. Copy it into the server's `plugins/`
 folder and restart the server. The build uses `-Xlint:all` and compiles without warnings.
 PlaceholderAPI `2.11.6` is a `provided` (compile-only) dependency, so it is not downloaded or
 bundled at runtime; install it on the server only if you want to use `%sponge_...%` placeholders.
@@ -1386,9 +1409,9 @@ Actions tab):
 
 1. Checks out the repository and sets up Java 21 (Temurin) with Maven caching.
 2. Builds the plugin with `mvn -B -ntp clean package`.
-3. Reads the version from `pom.xml` (`2.2.1`).
+3. Reads the version from `pom.xml` (`2.2.2`).
 4. Uploads `target/SpongeKits-*.jar` as a workflow artifact named **SpongeKits**.
-5. Publishes the jar on a versioned release tagged `v<version>` (for example **v2.2.1**,
-   `https://github.com/49TB/Spongekits/releases/tag/v2.2.1`) and marks it as the latest release,
+5. Publishes the jar on a versioned release tagged `v<version>` (for example **v2.2.2**,
+   `https://github.com/49TB/Spongekits/releases/tag/v2.2.2`) and marks it as the latest release,
    so the plugin can be downloaded as a plain `.jar` without the artifact zip. Older releases such
    as the previous `latest` build stay online unchanged.

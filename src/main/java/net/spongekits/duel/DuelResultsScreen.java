@@ -10,12 +10,15 @@ import net.spongekits.config.PluginConfig;
 import net.spongekits.util.Text;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Display;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
@@ -41,11 +44,20 @@ import java.util.UUID;
  * badge that overlaps the top edge of the card, and transparent {@link TextDisplay}
  * labels: the bold uppercase rank title, the large ELO number with a smaller
  * baseline-aligned delta to its right, and small left/right rank labels under the
- * ends of the progress bar. The whole card is pinned at
- * {@code eyeLocation + eyeDirection * distance} (default 1.35 blocks) and every
- * entity is re-positioned and re-rotated every tick so it stays flat and centered on
- * the viewer's crosshair while they move and look around. All display entities use
- * {@code setTeleportDuration(1)} and a full-brightness override.</p>
+ * ends of the progress bar.</p>
+ *
+ * <p>With {@code duels.results-screen.lock-camera: true} (the default) the viewer is
+ * switched to {@link GameMode#SPECTATOR} and locked onto an invisible, marker,
+ * no-gravity {@link ArmorStand} spawned at their eye location with a fixed level
+ * ({@code pitch = 0}) rotation. The card is built once at each fixed offset directly
+ * in front of that anchor ({@code eye + direction * distance}, default 1.35 blocks), so
+ * the vanilla spectator camera keeps the card frozen in the exact center of the screen
+ * with zero mouse lag. While the camera is locked, un-spectating is cancelled by
+ * {@link DuelManager}; when the screen ends the previous game mode, location and
+ * spectator target are restored and the anchor is removed. With {@code lock-camera:
+ * false} the card falls back to being re-positioned and re-rotated in front of the
+ * viewer's eye every tick. All display entities use {@code setTeleportDuration(1)} and
+ * a full-brightness override.</p>
  *
  * <p>Text uses the default Minecraft font metrics (1 font pixel = 0.025 blocks and a
  * 10 pixel line box = 0.25 blocks at scale 1) so the ELO number, the right-side delta
@@ -295,7 +307,8 @@ public final class DuelResultsScreen {
         card.labelsBoxBottom = (float) labelsBoxBottom;
         card.labelsZ = zLabels;
 
-        Location at = anchor(viewer);
+        ArmorStand cameraAnchor = config.duelResultsLockCamera() ? spawnCameraAnchor(viewer) : null;
+        Location at = cameraAnchor != null ? anchor(cameraAnchor) : anchor(viewer);
         World world = at.getWorld();
 
         // 1. Thin solid outer border frame, 2. slightly inset solid dark inner card.
@@ -346,12 +359,38 @@ public final class DuelResultsScreen {
         }
 
         if (card.displays.isEmpty()) {
+            if (cameraAnchor != null && cameraAnchor.isValid()) {
+                cameraAnchor.remove();
+            }
             return false;
         }
-        refreshTitle(card);
-        refreshLabels(card);
+        card.viewer = viewer;
+        // Track the card before locking the camera, so cleanup can always release the viewer.
         cards.add(card);
-        return true;
+        try {
+            if (cameraAnchor != null && !lockCamera(card, viewer, cameraAnchor)) {
+                if (cameraAnchor.isValid()) {
+                    cameraAnchor.remove();
+                }
+            }
+            refreshTitle(card);
+            refreshLabels(card);
+            return true;
+        } catch (RuntimeException e) {
+            cards.remove(card);
+            releaseCamera(card);
+            for (Display display : card.displays) {
+                if (display != null && display.isValid()) {
+                    display.remove();
+                }
+            }
+            card.displays.clear();
+            card.viewer = null;
+            if (cameraAnchor != null && cameraAnchor.isValid()) {
+                cameraAnchor.remove();
+            }
+            return false;
+        }
     }
 
     /** Starts the animation and camera tracking using the configured duration. */
@@ -379,6 +418,19 @@ public final class DuelResultsScreen {
         cleanup();
     }
 
+    /** True while this screen holds the camera of the given viewer in spectator mode. */
+    public boolean isCameraLocked(UUID viewerId) {
+        if (viewerId == null) {
+            return false;
+        }
+        for (Card card : cards) {
+            if (card.cameraLocked && card.viewerId.equals(viewerId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // ------------------------------------------------------------------ per-tick tracking and animation
 
     private void tick() {
@@ -386,7 +438,7 @@ public final class DuelResultsScreen {
         for (Card card : cards) {
             Player viewer = Bukkit.getPlayer(card.viewerId);
             if (viewer != null && viewer.isOnline()) {
-                trackViewer(card, viewer);
+                trackOrLock(card, viewer);
                 animate(card, viewer);
             } else {
                 // Keep the bar and labels animating even when no live player object exists.
@@ -396,6 +448,36 @@ public final class DuelResultsScreen {
         if (elapsedTicks >= durationTicks) {
             finishAndNotify();
         }
+    }
+
+    /**
+     * Keeps a locked viewer in spectator mode on the camera anchor, or positions the
+     * card in front of the viewer's eye every tick when the camera is not locked.
+     */
+    private void trackOrLock(Card card, Player viewer) {
+        if (card.cameraLocked) {
+            ArmorStand anchor = card.anchor;
+            if (anchor == null || !anchor.isValid()) {
+                releaseCamera(card);
+                trackViewer(card, viewer);
+                return;
+            }
+            try {
+                if (viewer.getGameMode() != GameMode.SPECTATOR) {
+                    viewer.setGameMode(GameMode.SPECTATOR);
+                }
+                if (viewer.getSpectatorTarget() != anchor) {
+                    viewer.setSpectatorTarget(anchor);
+                }
+                if (viewer.getGameMode() == GameMode.SPECTATOR && viewer.getSpectatorTarget() == anchor) {
+                    return;
+                }
+            } catch (RuntimeException ignored) {
+                // Fall back to per-tick card tracking below.
+            }
+            releaseCamera(card);
+        }
+        trackViewer(card, viewer);
     }
 
     /**
@@ -615,12 +697,14 @@ public final class DuelResultsScreen {
             task = null;
         }
         for (Card card : cards) {
+            releaseCamera(card);
             for (Display display : card.displays) {
                 if (display != null && display.isValid()) {
                     display.remove();
                 }
             }
             card.displays.clear();
+            card.viewer = null;
         }
         cards.clear();
         if (session != null) {
@@ -692,7 +776,15 @@ public final class DuelResultsScreen {
     // ------------------------------------------------------------------ spawning helpers
 
     private Location anchor(Player viewer) {
-        Location eye = viewer.getEyeLocation();
+        return cardLocation(viewer.getEyeLocation());
+    }
+
+    /** Fixed card location in front of the leveled camera anchor, facing back at its eye. */
+    private Location anchor(ArmorStand cameraAnchor) {
+        return cardLocation(cameraAnchor.getEyeLocation());
+    }
+
+    private Location cardLocation(Location eye) {
         Vector direction = eye.getDirection();
         if (direction.lengthSquared() < 1.0E-8) {
             direction = new Vector(0.0, 0.0, 1.0);
@@ -701,6 +793,135 @@ public final class DuelResultsScreen {
         Vector center = eye.toVector().add(direction.multiply(config.duelResultsDistance()));
         return new Location(eye.getWorld(), center.getX(), center.getY(), center.getZ(),
                 normalizeYaw(eye.getYaw() + 180.0f), -eye.getPitch());
+    }
+
+    /**
+     * Spawns the invisible, marker, no-gravity armor stand that becomes the spectator
+     * camera. It is placed at the viewer's eye with the viewer's yaw and a level pitch.
+     */
+    private ArmorStand spawnCameraAnchor(Player viewer) {
+        Location eye = viewer.getEyeLocation();
+        World world = eye.getWorld();
+        if (world == null) {
+            return null;
+        }
+        float yaw = normalizeYaw(eye.getYaw());
+        try {
+            ArmorStand anchor = world.spawn(eye, ArmorStand.class, entity -> {
+                entity.setPersistent(false);
+                entity.setVisibleByDefault(false);
+                entity.setMarker(true);
+                entity.setInvisible(true);
+                entity.setGravity(false);
+                entity.setInvulnerable(true);
+                entity.setSilent(true);
+                entity.setCollidable(false);
+                entity.setCanPickupItems(false);
+                entity.setBasePlate(false);
+                entity.setArms(false);
+                entity.setRotation(yaw, 0.0f);
+                entity.addScoreboardTag(ENTITY_TAG);
+            });
+            if (anchor != null) {
+                anchor.setRotation(yaw, 0.0f);
+            }
+            return anchor;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Locks the viewer's camera onto the anchor in spectator mode. Saves the previous game
+     * mode, location and spectator target so {@link #releaseCamera(Card)} can restore them.
+     */
+    private boolean lockCamera(Card card, Player viewer, ArmorStand anchor) {
+        card.previousGameMode = viewer.getGameMode();
+        card.previousLocation = viewer.getLocation().clone();
+        Entity previousTarget = viewer.getSpectatorTarget();
+        card.previousSpectatorTarget = previousTarget == null ? null : previousTarget.getUniqueId();
+        try {
+            viewer.showEntity(plugin, anchor);
+            for (Player other : Bukkit.getOnlinePlayers()) {
+                if (!other.getUniqueId().equals(viewer.getUniqueId())) {
+                    other.hideEntity(plugin, anchor);
+                }
+            }
+            if (session != null) {
+                session.trackResultEntity(anchor);
+            }
+            if (viewer.getGameMode() != GameMode.SPECTATOR) {
+                viewer.setGameMode(GameMode.SPECTATOR);
+            }
+            if (viewer.getSpectatorTarget() != anchor) {
+                viewer.setSpectatorTarget(anchor);
+            }
+            if (viewer.getGameMode() == GameMode.SPECTATOR && viewer.getSpectatorTarget() == anchor) {
+                card.anchor = anchor;
+                card.cameraLocked = true;
+                return true;
+            }
+            restoreCamera(card, viewer);
+            return false;
+        } catch (RuntimeException e) {
+            restoreCamera(card, viewer);
+            return false;
+        }
+    }
+
+    /** Restores the game mode, location and spectator target saved when the camera was locked. */
+    private void restoreCamera(Card card, Player viewer) {
+        try {
+            if (viewer.getSpectatorTarget() != null) {
+                viewer.setSpectatorTarget(null);
+            }
+        } catch (RuntimeException ignored) {
+            // The viewer may already be leaving the server.
+        }
+        try {
+            if (viewer.getGameMode() != card.previousGameMode) {
+                viewer.setGameMode(card.previousGameMode);
+            }
+        } catch (RuntimeException ignored) {
+            // The viewer may already be leaving the server.
+        }
+        try {
+            if (card.previousLocation != null && card.previousLocation.getWorld() != null) {
+                viewer.teleport(card.previousLocation);
+            }
+        } catch (RuntimeException ignored) {
+            // The viewer may already be leaving the server.
+        }
+        if (card.previousSpectatorTarget != null) {
+            try {
+                Entity previous = Bukkit.getEntity(card.previousSpectatorTarget);
+                if (previous != null && previous.isValid()) {
+                    viewer.setSpectatorTarget(previous);
+                }
+            } catch (RuntimeException ignored) {
+                // The previous spectator target is gone.
+            }
+        }
+    }
+
+    /** Releases the camera lock (if any), restores the viewer and removes the anchor. */
+    private void releaseCamera(Card card) {
+        ArmorStand anchor = card.anchor;
+        boolean locked = card.cameraLocked;
+        card.cameraLocked = false;
+        card.anchor = null;
+        if (locked) {
+            Player viewer = Bukkit.getPlayer(card.viewerId);
+            if (viewer == null) {
+                viewer = card.viewer;
+            }
+            if (viewer != null) {
+                restoreCamera(card, viewer);
+            }
+        }
+        if (anchor != null && anchor.isValid()) {
+            anchor.remove();
+        }
     }
 
     private BlockDisplay spawnBlock(World world, Location at, Player viewer, Card card, Material material,
@@ -939,6 +1160,12 @@ public final class DuelResultsScreen {
     private static final class Card {
         private final UUID viewerId;
         private final List<Display> displays = new ArrayList<>();
+        private Player viewer;
+        private boolean cameraLocked;
+        private ArmorStand anchor;
+        private GameMode previousGameMode = GameMode.SURVIVAL;
+        private Location previousLocation;
+        private UUID previousSpectatorTarget;
         private List<TagResolver> baseResolvers = List.of();
         private DuelStatsService.EloSide side;
         private boolean winner;

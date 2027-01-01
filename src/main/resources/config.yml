@@ -906,7 +906,14 @@ duels:
     # ELO of a player who has never played a duel.
     starting-elo: 1000
     # K-factor of the standard Elo formula: higher values give bigger rating changes.
-    k-factor: 32
+    k-factor: 64
+    # Clamps for wins and losses: a win always gains between min-win-gain and max-win-gain
+    # ELO (default 25 to 45) and a loss deducts between min-loss and max-loss ELO
+    # (default 12 to 18), so climbing ranks is faster and feels rewarding.
+    min-win-gain: 25
+    max-win-gain: 45
+    min-loss: 12
+    max-loss: 18
     # A loss can never take a player below this ELO floor.
     min-elo: 0
     # When true, only completed duels with Keep Inventory ON change ELO and the duel record.
@@ -923,32 +930,32 @@ duels:
         icon: "●"
         item: COPPER_INGOT
       silver:
-        min-elo: 1000
+        min-elo: 1050
         display: "<gray>Silver"
         icon: "●"
         item: IRON_INGOT
       gold:
-        min-elo: 1200
+        min-elo: 1150
         display: "<gold>Gold"
         icon: "★"
         item: GOLD_INGOT
       platinum:
-        min-elo: 1400
+        min-elo: 1250
         display: "<aqua>Platinum"
         icon: "★"
         item: NETHERITE_INGOT
       diamond:
-        min-elo: 1600
+        min-elo: 1350
         display: "<#4EE2EC>Diamond"
         icon: "◆"
         item: DIAMOND
       master:
-        min-elo: 1900
+        min-elo: 1450
         display: "<light_purple>Master"
         icon: "◆"
         item: NETHER_STAR
       sponge_champion:
-        min-elo: 2200
+        min-elo: 1600
         display: "<gradient:#FCD05C:#FFE9AF><bold>Sponge Champion</bold></gradient>"
         icon: "✦"
         item: SPONGE
@@ -963,13 +970,18 @@ duels:
     player-not-found: "<red>Player <white>{player}</white> was not found.</red>"
   # Camera-locked 2D results HUD shown in front of each player when a match ends and by
   # /sponge admin test <win|lose>. The flat, solid panel is built from BlockDisplay and
-  # ItemDisplay geometry pinned directly in front of the viewer's eye every tick, so it
-  # stays centered on the crosshair while they look around. TextDisplay entities are
-  # used only for the text labels. Every material, size, position, sound and text of
-  # the HUD is editable below.
+  # ItemDisplay geometry, with TextDisplay entities only for the text labels. With
+  # lock-camera on, the viewer enters spectator mode and their camera is locked onto an
+  # invisible anchor, so the HUD stays frozen in the center of the screen with zero mouse
+  # lag. Every material, size, position, sound and text of the HUD is editable below.
   results-screen:
     # Seconds the HUD stays visible before both players are teleported home. 0 turns it off.
     duration-seconds: 5
+    # Locks the viewer's camera to an invisible marker anchor in spectator mode while the
+    # HUD is shown: the card stays 100% centered on screen with zero mouse delay, Shift cannot
+    # unlock it early, and the previous game mode and location return when the HUD ends.
+    # Set to false to move the card in front of the viewer's eye every tick instead.
+    lock-camera: true
     # Distance in blocks in front of the viewer's eye. 1.35 makes the card large and crisp.
     distance: 1.35
     # Ticks the physical progress bar animates from the old ELO progress to the new ELO

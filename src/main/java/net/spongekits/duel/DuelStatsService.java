@@ -168,8 +168,14 @@ public final class DuelStatsService implements DuelRatingProvider, DuelRankProvi
         int kFactor = config.duelKFactor();
         int minElo = config.duelMinElo();
         double expectedWinner = 1.0 / (1.0 + Math.pow(10.0, (loserOldElo - winnerOldElo) / 400.0));
-        int eloGain = Math.max(1, (int) Math.round(kFactor * (1.0 - expectedWinner)));
-        int eloLoss = Math.max(0, Math.min(loserOldElo - minElo, eloGain));
+        int raw = (int) Math.round(kFactor * (1.0 - expectedWinner));
+        int minGain = config.duelMinWinGain();
+        int maxGain = Math.max(minGain, config.duelMaxWinGain());
+        int minLoss = config.duelMinLoss();
+        int maxLoss = Math.max(minLoss, config.duelMaxLoss());
+        int eloGain = Math.max(1, Math.max(minGain, Math.min(maxGain, raw)));
+        int eloLoss = Math.max(minLoss, Math.min(maxLoss, raw));
+        eloLoss = Math.max(0, Math.min(loserOldElo - minElo, eloLoss));
         int winnerNewElo = winnerOldElo + eloGain;
         int loserNewElo = loserOldElo - eloLoss;
         economy.recordDuelResult(winnerId, winnerName, winnerNewElo, loserId, loserName, loserNewElo);
